@@ -43,12 +43,12 @@ public class AuthService {
 	 *
 	 * @param request регистрационные данные
 	 * @return публичные данные созданного пользователя
-	 * @throws ResponseStatusException если email уже занят; статус 409
+	 * @throws EmailAlreadyExistsException если email уже занят
 	 */
 	@Transactional
 	public RegisterResponse register(RegisterRequest request) {
 		if (userRepository.existsByEmailIgnoreCase(request.email())) {
-			throw emailAlreadyExists();
+			throw new EmailAlreadyExistsException();
 		}
 		User user = new User(
 				request.email(), passwords.encode(request.password()), request.firstName(), request.lastName());
@@ -57,7 +57,7 @@ public class AuthService {
 			return new RegisterResponse(saved.getId(), saved.getEmail(), saved.getFirstName(), saved.getLastName());
 		} catch (DataIntegrityViolationException exception) {
 			if (isEmailUniquenessViolation(exception)) {
-				throw emailAlreadyExists();
+				throw new EmailAlreadyExistsException();
 			}
 			throw exception;
 		}
@@ -78,15 +78,6 @@ public class AuthService {
 			throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Неверный email или пароль");
 		}
 		return new LoginResponse(jwtTokenService.issue(user.orElseThrow()), "Bearer");
-	}
-
-	/**
-	 * Создаёт ошибку для повторной регистрации email.
-	 *
-	 * @return исключение со статусом 409
-	 */
-	private static ResponseStatusException emailAlreadyExists() {
-		return new ResponseStatusException(HttpStatus.CONFLICT, "Пользователь с таким email уже зарегистрирован");
 	}
 
 	/**
