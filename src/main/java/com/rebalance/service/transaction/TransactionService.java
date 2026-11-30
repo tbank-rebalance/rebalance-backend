@@ -3,19 +3,32 @@ package com.rebalance.service.transaction;
 import com.rebalance.dto.request.transaction.TransactionFilter;
 import com.rebalance.dto.request.transaction.UpdateTransactionCategoryRequest;
 import com.rebalance.dto.response.transaction.TransactionImportResponse;
+import com.rebalance.dto.response.transaction.TransactionPageResponse;
 import com.rebalance.dto.response.transaction.TransactionResponse;
+import com.rebalance.repository.transaction.TransactionRepository;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Контракт операций с транзакциями для контроллера и следующих задач. */
+/** Операции с транзакциями текущего пользователя. */
 @Service
 public class TransactionService {
 
-	/** Возвращает операции текущего пользователя с учётом переданных фильтров. */
-	public List<TransactionResponse> findTransactions(TransactionFilter filter) {
-		throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, "Получение транзакций пока недоступно");
+	private final TransactionRepository transactionRepository;
+
+	/** Создаёт сервис транзакций. */
+	public TransactionService(TransactionRepository transactionRepository) {
+		this.transactionRepository = transactionRepository;
+	}
+
+	/** Возвращает страницу операций пользователя с учётом фильтров. */
+	public TransactionPageResponse findTransactions(int userId, TransactionFilter filter, int page, int size) {
+		List<TransactionResponse> rows =
+				transactionRepository.findTransactions(userId, filter, (long) page * size, size + 1);
+		boolean hasNext = rows.size() > size;
+		return new TransactionPageResponse(
+				List.copyOf(rows.subList(0, Math.min(size, rows.size()))), page, size, hasNext);
 	}
 
 	/** Меняет категорию доступной пользователю операции. */
