@@ -6,6 +6,7 @@ import com.rebalance.dto.response.LoginResponse;
 import com.rebalance.dto.response.RegisterResponse;
 import com.rebalance.entity.user.User;
 import com.rebalance.repository.user.UserRepository;
+import java.util.Optional;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -71,7 +72,7 @@ public class AuthService {
 	 */
 	@Transactional(readOnly = true)
 	public LoginResponse login(LoginRequest request) {
-		var user = userRepository.findByEmailIgnoreCase(request.email());
+		Optional<User> user = userRepository.findByEmailIgnoreCase(request.email());
 		String hash = user.map(User::getPasswordHash).orElse(dummyPasswordHash);
 		if (!passwords.matches(request.password(), hash) || user.isEmpty()) {
 			throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Неверный email или пароль");
