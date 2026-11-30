@@ -18,22 +18,22 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class AuthService {
 
-	private final UserRepository users;
+	private final UserRepository userRepository;
 	private final PasswordEncoder passwords;
-	private final JwtTokenService tokens;
+	private final JwtTokenService jwtTokenService;
 	private final String dummyPasswordHash;
 
 	/**
 	 * Создаёт сервис регистрации и входа.
 	 *
-	 * @param users хранилище пользователей
+	 * @param userRepository хранилище пользователей
 	 * @param passwords хешер и проверяющий паролей
-	 * @param tokens сервис выдачи JWT
+	 * @param jwtTokenService сервис выдачи JWT
 	 */
-	public AuthService(UserRepository users, PasswordEncoder passwords, JwtTokenService tokens) {
-		this.users = users;
+	public AuthService(UserRepository userRepository, PasswordEncoder passwords, JwtTokenService jwtTokenService) {
+		this.userRepository = userRepository;
 		this.passwords = passwords;
-		this.tokens = tokens;
+		this.jwtTokenService = jwtTokenService;
 		this.dummyPasswordHash = passwords.encode("dummy-password-never-used");
 	}
 
@@ -46,13 +46,13 @@ public class AuthService {
 	 */
 	@Transactional
 	public RegisterResponse register(RegisterRequest request) {
-		if (users.existsByEmailIgnoreCase(request.email())) {
+		if (userRepository.existsByEmailIgnoreCase(request.email())) {
 			throw emailAlreadyExists();
 		}
 		User user = new User(
 				request.email(), passwords.encode(request.password()), request.firstName(), request.lastName());
 		try {
-			User saved = users.saveAndFlush(user);
+			User saved = userRepository.saveAndFlush(user);
 			return new RegisterResponse(saved.getId(), saved.getEmail(), saved.getFirstName(), saved.getLastName());
 		} catch (DataIntegrityViolationException exception) {
 			if (isEmailUniquenessViolation(exception)) {
@@ -71,12 +71,12 @@ public class AuthService {
 	 */
 	@Transactional(readOnly = true)
 	public LoginResponse login(LoginRequest request) {
-		var user = users.findByEmailIgnoreCase(request.email());
+		var user = userRepository.findByEmailIgnoreCase(request.email());
 		String hash = user.map(User::getPasswordHash).orElse(dummyPasswordHash);
 		if (!passwords.matches(request.password(), hash) || user.isEmpty()) {
 			throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Неверный email или пароль");
 		}
-		return new LoginResponse(tokens.issue(user.orElseThrow()), "Bearer");
+		return new LoginResponse(jwtTokenService.issue(user.orElseThrow()), "Bearer");
 	}
 
 	/**
