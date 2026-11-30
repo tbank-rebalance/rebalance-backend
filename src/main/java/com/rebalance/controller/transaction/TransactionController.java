@@ -5,10 +5,13 @@ import com.rebalance.dto.request.transaction.UpdateTransactionCategoryRequest;
 import com.rebalance.dto.response.transaction.TransactionImportResponse;
 import com.rebalance.dto.response.transaction.TransactionPageResponse;
 import com.rebalance.dto.response.transaction.TransactionResponse;
+import com.rebalance.service.transaction.BankImportUnavailableException;
 import com.rebalance.service.transaction.TransactionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.enums.SecuritySchemeType;
+import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.security.SecurityScheme;
@@ -18,7 +21,10 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Positive;
 import java.security.Principal;
+import java.time.YearMonth;
 import org.springdoc.core.annotations.ParameterObject;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -78,11 +84,24 @@ public class TransactionController {
 	@PostMapping("/import")
 	@Operation(summary = "Импортировать банковские операции")
 	@ApiResponse(responseCode = "200", description = "Импорт завершён")
+	@ApiResponse(responseCode = "400", description = "Месяц не указан или имеет неверный формат", content = @Content)
 	@ApiResponse(responseCode = "401", description = "Требуется авторизация", content = @Content)
 	@ApiResponse(responseCode = "500", description = "Внутренняя ошибка при импорте", content = @Content)
-	@ApiResponse(responseCode = "503", description = "Банковский сервис временно недоступен", content = @Content)
-	public TransactionImportResponse importTransactions() {
-		return transactionService.importTransactions();
+	@ApiResponse(
+			responseCode = "503",
+			description = "Банковский сервис временно недоступен",
+			content = @Content,
+			headers =
+					@Header(
+							name = HttpHeaders.RETRY_AFTER,
+							description = "Задержка перед повтором в секундах",
+							schema =
+									@Schema(
+											type = "integer",
+											example = BankImportUnavailableException.RETRY_AFTER_SECONDS)))
+	public TransactionImportResponse importTransactions(
+			Principal principal, @RequestParam @DateTimeFormat(pattern = "uuuu-MM") YearMonth month) {
+		return transactionService.importTransactions(currentUserId(principal), month);
 	}
 
 	/** Читает идентификатор пользователя из подтверждённой сервером аутентификации. */

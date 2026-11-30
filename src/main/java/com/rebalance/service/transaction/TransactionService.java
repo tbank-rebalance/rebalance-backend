@@ -6,6 +6,7 @@ import com.rebalance.dto.response.transaction.TransactionImportResponse;
 import com.rebalance.dto.response.transaction.TransactionPageResponse;
 import com.rebalance.dto.response.transaction.TransactionResponse;
 import com.rebalance.repository.transaction.TransactionRepository;
+import java.time.YearMonth;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -39,8 +40,8 @@ public class TransactionService {
 						() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Операция или категория не найдена"));
 	}
 
-	/** Запускает импорт банковских операций текущего пользователя. */
-	public TransactionImportResponse importTransactions() {
-		throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, "Импорт транзакций пока недоступен");
+	/** Запускает импорт банковских операций пользователя за выбранный месяц. */
+	public TransactionImportResponse importTransactions(int userId, YearMonth month) {
+		throw new BankImportUnavailableException();
 	}
 }

@@ -2,8 +2,11 @@ package com.rebalance.controller.transaction;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasItems;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -13,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
@@ -72,6 +76,36 @@ class TransactionApiTests {
 				WHERE t.transaction_id = 101 AND t.category_id = 102
 				""").query(String.class).single();
 		assertThat(method).isEqualTo("MANUAL");
+	}
+
+	/** Проверяет, что доступ без пользователя закрыт, а импорт объявляет время повтора. */
+	@Test
+	void requiresPrincipalAndReturnsRetryAfterForUnavailableBank() throws Exception {
+		mvc.perform(get("/transactions")).andExpect(status().isUnauthorized());
+		mvc.perform(post("/transactions/import").param("month", "2026-11")).andExpect(status().isUnauthorized());
+		mvc.perform(post("/transactions/import").principal(() -> "101")).andExpect(status().isBadRequest());
+		mvc.perform(post("/transactions/import").principal(() -> "101").param("month", "2026-13"))
+				.andExpect(status().isBadRequest());
+		mvc.perform(post("/transactions/import").principal(() -> "101").param("month", "2026-11"))
+				.andExpect(status().isServiceUnavailable())
+				.andExpect(header().string(HttpHeaders.RETRY_AFTER, "60"));
+	}
+
+	/** Проверяет регистрацию трёх операций, параметров страницы и заголовка 503 в Swagger. */
+	@Test
+	void documentsTransactionContract() throws Exception {
+		mvc.perform(get("/v3/api-docs"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme")
+						.value("bearer"))
+				.andExpect(jsonPath("$.paths['/transactions'].get.security[0].bearerAuth")
+						.exists())
+				.andExpect(jsonPath("$.paths['/transactions'].get.parameters[*].name")
+						.value(hasItems("from", "to", "categoryId", "type", "page", "size")))
+				.andExpect(jsonPath("$.paths['/transactions/{transactionId}/category'].put.responses['404']")
+						.exists())
+				.andExpect(jsonPath("$.paths['/transactions/import'].post.responses['503'].headers['Retry-After']")
+						.exists());
 	}
 
 	/** Строит запрос страницы со всеми фильтрами. */

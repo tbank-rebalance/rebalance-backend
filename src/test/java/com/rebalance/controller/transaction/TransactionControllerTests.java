@@ -5,6 +5,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -14,15 +15,18 @@ import com.rebalance.dto.request.transaction.UpdateTransactionCategoryRequest;
 import com.rebalance.dto.response.transaction.TransactionImportResponse;
 import com.rebalance.dto.response.transaction.TransactionPageResponse;
 import com.rebalance.dto.response.transaction.TransactionResponse;
+import com.rebalance.service.transaction.BankImportUnavailableException;
 import com.rebalance.service.transaction.TransactionService;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -123,16 +127,19 @@ class TransactionControllerTests {
 	/** Проверяет результат импорта и предусмотренные статусы при сбоях. */
 	@Test
 	void returnsImportResultOrServiceError() throws Exception {
-		when(transactionService.importTransactions())
+		when(transactionService.importTransactions(1, YearMonth.of(2026, 11)))
 				.thenReturn(new TransactionImportResponse(3, 1))
-				.thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE))
+				.thenThrow(new BankImportUnavailableException())
 				.thenThrow(new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR));
-		mvc.perform(post("/transactions/import"))
+		mvc.perform(post("/transactions/import").principal(() -> "1").param("month", "2026-11"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.importedCount").value(3))
 				.andExpect(jsonPath("$.skippedCount").value(1));
-		mvc.perform(post("/transactions/import")).andExpect(status().isServiceUnavailable());
-		mvc.perform(post("/transactions/import")).andExpect(status().isInternalServerError());
+		mvc.perform(post("/transactions/import").principal(() -> "1").param("month", "2026-11"))
+				.andExpect(status().isServiceUnavailable())
+				.andExpect(header().string(HttpHeaders.RETRY_AFTER, "60"));
+		mvc.perform(post("/transactions/import").principal(() -> "1").param("month", "2026-11"))
+				.andExpect(status().isInternalServerError());
 	}
 
 	/** Создаёт пример операции для ответа контроллера. */
