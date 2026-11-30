@@ -1,0 +1,139 @@
+package com.rebalance.controller.transaction;
+
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.rebalance.dto.request.transaction.TransactionFilter;
+import com.rebalance.dto.request.transaction.TransactionType;
+import com.rebalance.dto.request.transaction.UpdateTransactionCategoryRequest;
+import com.rebalance.dto.response.transaction.TransactionImportResponse;
+import com.rebalance.dto.response.transaction.TransactionResponse;
+import com.rebalance.service.transaction.TransactionService;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.server.ResponseStatusException;
+
+/** Проверки HTTP-контракта API транзакций. */
+@WebMvcTest(TransactionController.class)
+class TransactionControllerTests {
+
+	@Autowired
+	private MockMvc mvc;
+
+	@MockitoBean
+	private TransactionService transactionService;
+
+	/** Проверяет преобразование всех фильтров и сериализацию списка. */
+	@Test
+	void returnsMatchingTransactions() throws Exception {
+		TransactionFilter filter = new TransactionFilter(
+				LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30), 7, TransactionType.PURCHASE);
+		when(transactionService.findTransactions(filter)).thenReturn(List.of(transaction(7)));
+
+		mvc.perform(get("/transactions")
+						.param("from", "2026-11-01")
+						.param("to", "2026-11-30")
+						.param("categoryId", "7")
+						.param("type", "PURCHASE"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[0].transactionId").value(42))
+				.andExpect(jsonPath("$[0].type").value("PURCHASE"));
+	}
+
+	/** Проверяет, что пустой фильтр допустим, а пустой список возвращается как массив. */
+	@Test
+	void returnsEmptyListWithoutFilters() throws Exception {
+		when(transactionService.findTransactions(new TransactionFilter(null, null, null, null)))
+				.thenReturn(List.of());
+
+		mvc.perform(get("/transactions"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$").isEmpty());
+	}
+
+	/** Проверяет ошибки привязки и валидации фильтров. */
+	@Test
+	void rejectsInvalidFilters() throws Exception {
+		mvc.perform(get("/transactions").param("from", "2026-12-01").param("to", "2026-11-30"))
+				.andExpect(status().isBadRequest());
+		mvc.perform(get("/transactions").param("from", "yesterday")).andExpect(status().isBadRequest());
+		mvc.perform(get("/transactions").param("type", "OTHER")).andExpect(status().isBadRequest());
+		mvc.perform(get("/transactions").param("categoryId", "0")).andExpect(status().isBadRequest());
+		verifyNoInteractions(transactionService);
+	}
+
+	/** Проверяет смену категории и сохранение ответа 404 от сервиса. */
+	@Test
+	void returnsUpdatedTransactionOrNotFound() throws Exception {
+		UpdateTransactionCategoryRequest request = new UpdateTransactionCategoryRequest(7);
+		when(transactionService.updateCategory(42, request)).thenReturn(transaction(7));
+		when(transactionService.updateCategory(43, request))
+				.thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND));
+
+		mvc.perform(put("/transactions/42/category")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"categoryId\":7}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.categoryId").value(7));
+		mvc.perform(put("/transactions/43/category")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"categoryId\":7}"))
+				.andExpect(status().isNotFound());
+	}
+
+	/** Проверяет обязательность и положительность идентификаторов. */
+	@Test
+	void rejectsInvalidCategoryChange() throws Exception {
+		for (String body : List.of("{}", "{\"categoryId\":0}")) {
+			mvc.perform(put("/transactions/42/category")
+							.contentType(MediaType.APPLICATION_JSON)
+							.content(body))
+					.andExpect(status().isBadRequest());
+		}
+		mvc.perform(put("/transactions/0/category")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"categoryId\":7}"))
+				.andExpect(status().isBadRequest());
+		verifyNoInteractions(transactionService);
+	}
+
+	/** Проверяет результат импорта и предусмотренные статусы при сбоях. */
+	@Test
+	void returnsImportResultOrServiceError() throws Exception {
+		when(transactionService.importTransactions())
+				.thenReturn(new TransactionImportResponse(3, 1))
+				.thenThrow(new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE))
+				.thenThrow(new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR));
+		mvc.perform(post("/transactions/import"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.importedCount").value(3))
+				.andExpect(jsonPath("$.skippedCount").value(1));
+		mvc.perform(post("/transactions/import")).andExpect(status().isServiceUnavailable());
+		mvc.perform(post("/transactions/import")).andExpect(status().isInternalServerError());
+	}
+
+	/** Создаёт пример операции для ответа контроллера. */
+	private static TransactionResponse transaction(int categoryId) {
+		return new TransactionResponse(
+				42,
+				LocalDateTime.of(2026, 11, 15, 10, 30),
+				new BigDecimal("499.90"),
+				TransactionType.PURCHASE,
+				categoryId,
+				"Продукты");
+	}
+}
