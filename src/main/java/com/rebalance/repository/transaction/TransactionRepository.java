@@ -7,6 +7,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -46,6 +47,30 @@ public class TransactionRepository {
 				.param("limit", limit)
 				.query((row, rowNumber) -> mapTransaction(row))
 				.list();
+	}
+
+	/** Назначает категорию из того же бюджета владельца и возвращает обновлённую операцию. */
+	public Optional<TransactionResponse> updateCategory(int userId, int transactionId, int categoryId) {
+		return jdbcClient
+				.sql("""
+				UPDATE transaction t
+				SET category_id = c.category_id,
+					classification_method_id = (SELECT id FROM classification_method WHERE name = 'MANUAL')
+				FROM category c, budget b, transaction_type tt
+				WHERE t.transaction_id = :transactionId
+				AND t.user_id = :userId
+				AND c.category_id = :categoryId
+				AND c.budget_id = t.budget_id
+				AND b.budget_id = c.budget_id
+				AND b.user_id = t.user_id
+				AND tt.id = t.transaction_type_id
+				RETURNING t.transaction_id, t.transaction_date, t.amount, tt.name AS type, t.category_id, t.description
+				""")
+				.param("transactionId", transactionId)
+				.param("userId", userId)
+				.param("categoryId", categoryId)
+				.query((row, rowNumber) -> mapTransaction(row))
+				.optional();
 	}
 
 	/** Преобразует SQL-строку в представление банковской операции. */

@@ -1,7 +1,9 @@
 package com.rebalance.controller.transaction;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -11,6 +13,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
@@ -27,6 +31,9 @@ class TransactionApiTests {
 
 	@Autowired
 	private MockMvc mvc;
+
+	@Autowired
+	private JdbcClient jdbcClient;
 
 	/** Проверяет границы периода, фильтры, устойчивый порядок и пустую страницу. */
 	@Test
@@ -48,6 +55,25 @@ class TransactionApiTests {
 				.andExpect(jsonPath("$.items[*].transactionId").value(contains(107, 106, 105, 103, 102, 101)));
 	}
 
+	/** Проверяет одинаковый отказ для чужой операции и для категории из другого бюджета. */
+	@Test
+	@Sql("/sql/transactions.sql")
+	void updatesOnlyOwnedTransactionInItsBudget() throws Exception {
+		mvc.perform(changeCategory(104, 102)).andExpect(status().isNotFound());
+		mvc.perform(changeCategory(101, 103)).andExpect(status().isNotFound());
+		mvc.perform(changeCategory(101, 104)).andExpect(status().isNotFound());
+		mvc.perform(changeCategory(999, 102)).andExpect(status().isNotFound());
+		mvc.perform(changeCategory(101, 102))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.categoryId").value(102));
+		String method = jdbcClient.sql("""
+				SELECT cm.name FROM transaction t
+				JOIN classification_method cm ON cm.id = t.classification_method_id
+				WHERE t.transaction_id = 101 AND t.category_id = 102
+				""").query(String.class).single();
+		assertThat(method).isEqualTo("MANUAL");
+	}
+
 	/** Строит запрос страницы со всеми фильтрами. */
 	private static MockHttpServletRequestBuilder listPage(int page) {
 		return get("/transactions")
@@ -58,5 +84,13 @@ class TransactionApiTests {
 				.param("type", "PURCHASE")
 				.param("page", Integer.toString(page))
 				.param("size", "2");
+	}
+
+	/** Строит запрос изменения категории от владельца тестового бюджета. */
+	private static MockHttpServletRequestBuilder changeCategory(int transactionId, int categoryId) {
+		return put("/transactions/{id}/category", transactionId)
+				.principal(() -> "101")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"categoryId\":%d}".formatted(categoryId));
 	}
 }

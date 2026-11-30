@@ -32,8 +32,11 @@ public class TransactionService {
 	}
 
 	/** Меняет категорию доступной пользователю операции. */
-	public TransactionResponse updateCategory(int transactionId, UpdateTransactionCategoryRequest request) {
-		throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, "Смена категории транзакции пока недоступна");
+	public TransactionResponse updateCategory(int userId, int transactionId, UpdateTransactionCategoryRequest request) {
+		return transactionRepository
+				.updateCategory(userId, transactionId, request.categoryId())
+				.orElseThrow(
+						() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Операция или категория не найдена"));
 	}
 
 	/** Запускает импорт банковских операций текущего пользователя. */

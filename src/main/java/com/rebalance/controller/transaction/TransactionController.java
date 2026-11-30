@@ -68,8 +68,10 @@ public class TransactionController {
 	@ApiResponse(responseCode = "401", description = "Требуется авторизация", content = @Content)
 	@ApiResponse(responseCode = "404", description = "Операция или категория недоступна", content = @Content)
 	public TransactionResponse updateCategory(
-			@PathVariable @Positive int transactionId, @Valid @RequestBody UpdateTransactionCategoryRequest request) {
-		return transactionService.updateCategory(transactionId, request);
+			Principal principal,
+			@PathVariable @Positive int transactionId,
+			@Valid @RequestBody UpdateTransactionCategoryRequest request) {
+		return transactionService.updateCategory(currentUserId(principal), transactionId, request);
 	}
 
 	/** Возвращает результат импорта банковских операций. */

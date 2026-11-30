@@ -87,16 +87,18 @@ class TransactionControllerTests {
 	@Test
 	void returnsUpdatedTransactionOrNotFound() throws Exception {
 		UpdateTransactionCategoryRequest request = new UpdateTransactionCategoryRequest(7);
-		when(transactionService.updateCategory(42, request)).thenReturn(transaction(7));
-		when(transactionService.updateCategory(43, request))
+		when(transactionService.updateCategory(1, 42, request)).thenReturn(transaction(7));
+		when(transactionService.updateCategory(1, 43, request))
 				.thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND));
 
 		mvc.perform(put("/transactions/42/category")
+						.principal(() -> "1")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"categoryId\":7}"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.categoryId").value(7));
 		mvc.perform(put("/transactions/43/category")
+						.principal(() -> "1")
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"categoryId\":7}"))
 				.andExpect(status().isNotFound());
