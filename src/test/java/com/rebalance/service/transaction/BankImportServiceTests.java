@@ -1,0 +1,203 @@
+package com.rebalance.service.transaction;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.rebalance.TestcontainersConfiguration;
+import com.rebalance.domain.transaction.BankOperation;
+import com.rebalance.domain.transaction.BankOperation.Type;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/** Проверяет фактическую уникальность и откат операций на PostgreSQL. */
+@SpringBootTest
+@Import(TestcontainersConfiguration.class)
+class BankImportServiceTests {
+
+	@Autowired
+	private BankImportService importService;
+
+	@Autowired
+	private JdbcClient jdbcClient;
+
+	private int userId;
+
+	/** Создаёт отдельного пользователя для каждого сценария. */
+	@BeforeEach
+	void createOwner() {
+		userId = createUser();
+	}
+
+	/** Сохраняет новые операции, пропускает повторы и не перезаписывает исходную операцию. */
+	@Test
+	void importsFirstMixedAndRepeatedBatches() {
+		BankOperation first = operation("first", "10.00");
+		BankOperation changed = operation("first", "99.00");
+		BankOperation second = operation("second", "10.00");
+
+		assertThat(importService.importOperations(userId, List.of())).isEqualTo(new BankImportService.Result(0, 0));
+		assertThat(importService.importOperations(userId, List.of(first)))
+				.isEqualTo(new BankImportService.Result(1, 0));
+		assertThat(importService.importOperations(userId, List.of(changed, second, second)))
+				.isEqualTo(new BankImportService.Result(1, 2));
+		assertThat(importService.importOperations(userId, List.of(first, second)))
+				.isEqualTo(new BankImportService.Result(0, 2));
+		assertThat(countOperations()).isEqualTo(2);
+
+		BigDecimal originalAmount = jdbcClient
+				.sql("""
+				SELECT amount FROM transaction WHERE user_id = :userId AND external_transaction_id = 'first'
+				""")
+				.param("userId", userId)
+				.query(BigDecimal.class)
+				.single();
+		assertThat(originalAmount).isEqualByComparingTo("10.00");
+	}
+
+	/** Проверяет, что внешний ID сам по себе не мешает другому пользователю импортировать свою операцию. */
+	@Test
+	void scopesDuplicatesToUser() {
+		int otherUserId = createUser();
+		BankOperation operation = operation("shared-id", "10.00");
+
+		assertThat(importService.importOperations(userId, List.of(operation)))
+				.isEqualTo(new BankImportService.Result(1, 0));
+		assertThat(importService.importOperations(otherUserId, List.of(operation)))
+				.isEqualTo(new BankImportService.Result(1, 0));
+		assertThat(importService.importOperations(otherUserId, List.of(operation)))
+				.isEqualTo(new BankImportService.Result(0, 1));
+	}
+
+	/** Проверяет, что два параллельных пакета сохраняют совпавшие операции ровно один раз. */
+	@Test
+	void importsOverlappingBatchesConcurrently() throws Exception {
+		BankOperation first = operation("first", "10.00");
+		BankOperation second = operation("second", "20.00");
+		CountDownLatch ready = new CountDownLatch(2);
+		CountDownLatch start = new CountDownLatch(1);
+		try (var executor = Executors.newFixedThreadPool(2)) {
+			var one = executor.submit(() -> importAfterStart(ready, start, List.of(first, second)));
+			var two = executor.submit(() -> importAfterStart(ready, start, List.of(second, first)));
+			boolean bothReady = ready.await(10, TimeUnit.SECONDS);
+			start.countDown();
+			assertThat(bothReady).isTrue();
+
+			assertThat(List.of(one.get(15, TimeUnit.SECONDS), two.get(15, TimeUnit.SECONDS)))
+					.containsExactlyInAnyOrder(new BankImportService.Result(2, 0), new BankImportService.Result(0, 2));
+			assertThat(countOperations()).isEqualTo(2);
+		}
+	}
+
+	/** Проверяет, что нарушение другого ограничения не считается повтором и откатывает пакет. */
+	@Test
+	void propagatesOtherConstraintViolationsAndRollsBackBatch() {
+		assertThatThrownBy(() -> importService.importOperations(
+						userId, List.of(operation("first", "10.00"), operation("invalid", "-1.00"))))
+				.isInstanceOf(DataIntegrityViolationException.class);
+		assertThat(countOperations()).isZero();
+
+		assertThat(importService.importOperations(userId, List.of(operation("first", "10.00"))))
+				.isEqualTo(new BankImportService.Result(1, 0));
+	}
+
+	/** Проверяет связь со счётом владельца и запрет записи со счётом другого пользователя. */
+	@Test
+	void acceptsOnlyOwnedAccounts() {
+		int ownAccountId = createAccount(userId);
+		int foreignAccountId = createAccount(createUser());
+		assertThatThrownBy(
+						() -> importService.importOperations(userId, List.of(operationWithAccount(foreignAccountId))))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThat(countOperations()).isZero();
+
+		assertThat(importService.importOperations(userId, List.of(operationWithAccount(ownAccountId))))
+				.isEqualTo(new BankImportService.Result(1, 0));
+		Integer savedAccountId = jdbcClient
+				.sql("SELECT source_account_id FROM transaction WHERE user_id = :userId")
+				.param("userId", userId)
+				.query(Integer.class)
+				.single();
+		assertThat(savedAccountId).isEqualTo(ownAccountId);
+	}
+
+	/** Дожидается общего сигнала и запускает независимую транзакцию импорта. */
+	private BankImportService.Result importAfterStart(
+			CountDownLatch ready, CountDownLatch start, List<BankOperation> operations) throws InterruptedException {
+		ready.countDown();
+		if (!start.await(10, TimeUnit.SECONDS)) {
+			throw new IllegalStateException("Не получен сигнал запуска");
+		}
+		return importService.importOperations(userId, operations);
+	}
+
+	/** Создаёт учётную запись в БД. */
+	private int createUser() {
+		return jdbcClient
+				.sql("""
+				INSERT INTO "user" (email, password_hash) VALUES (:email, 'test-hash') RETURNING user_id
+				""")
+				.param("email", UUID.randomUUID() + "@example.com")
+				.query(Integer.class)
+				.single();
+	}
+
+	/** Создаёт счёт указанного пользователя. */
+	private int createAccount(int ownerId) {
+		return jdbcClient
+				.sql("""
+				INSERT INTO bank_account (user_id, currency) VALUES (:ownerId, 'RUB') RETURNING account_id
+				""")
+				.param("ownerId", ownerId)
+				.query(Integer.class)
+				.single();
+	}
+
+	/** Возвращает число операций текущего пользователя. */
+	private long countOperations() {
+		return jdbcClient
+				.sql("SELECT count(*) FROM transaction WHERE user_id = :userId")
+				.param("userId", userId)
+				.query(Long.class)
+				.single();
+	}
+
+	/** Создаёт операцию без привязки к счёту. */
+	private static BankOperation operation(String externalId, String amount) {
+		return new BankOperation(
+				externalId,
+				new BigDecimal(amount),
+				Type.PURCHASE,
+				LocalDateTime.of(2026, 12, 1, 12, 0),
+				null,
+				null,
+				null,
+				null,
+				null);
+	}
+
+	/** Создаёт операцию со счётом списания. */
+	private static BankOperation operationWithAccount(int accountId) {
+		return new BankOperation(
+				"with-account",
+				BigDecimal.TEN,
+				Type.PURCHASE,
+				LocalDateTime.of(2026, 12, 1, 12, 0),
+				accountId,
+				null,
+				"Магазин",
+				"5411",
+				"Продукты");
+	}
+}
