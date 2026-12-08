@@ -35,3 +35,6 @@ logging:
     org.springframework.boot.tomcat.TomcatWebServer: INFO
   pattern:
     console: "%d{HH:mm:ss,UTC} %-5level %logger{24} - %msg%n"
+
+pseudobank:
+  base-url: ${PSEUDOBANK_BASE_URL:http://localhost:8081}

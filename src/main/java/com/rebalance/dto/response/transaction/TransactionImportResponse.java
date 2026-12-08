@@ -1,4 +1,4 @@
 package com.rebalance.dto.response.transaction;
 
-/** Количество добавленных операций и пропущенных дубликатов. */
-public record TransactionImportResponse(int importedCount, int skippedCount) {}
+/** Число добавленных операций, пропущенных дублей и некорректных записей. */
+public record TransactionImportResponse(int importedCount, int skippedCount, int rejectedCount) {}
