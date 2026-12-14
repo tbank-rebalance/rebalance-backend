@@ -30,12 +30,17 @@ public record BankOperation(
 
 	/** Проверяет обязательные поля, в том числе наличие ключа для идемпотентной записи. */
 	public BankOperation {
-		if (externalId == null || externalId.isBlank() || externalId.length() > 255) {
+		if (!isExternalIdValid(externalId)) {
 			throw new IllegalArgumentException("Для банковской операции нужен внешний идентификатор до 255 символов");
 		}
 		Objects.requireNonNull(amount, "amount");
 		Objects.requireNonNull(type, "type");
 		Objects.requireNonNull(date, "date");
+	}
+
+	/** Проверяет, что внешний идентификатор задан и укладывается в ограничение БД. */
+	private static boolean isExternalIdValid(String externalId) {
+		return externalId != null && !externalId.isBlank() && externalId.length() <= 255;
 	}
 
 	/** Тип банковской операции, соответствующий значению из справочника БД. */
