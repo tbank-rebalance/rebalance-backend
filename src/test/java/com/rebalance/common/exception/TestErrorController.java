@@ -65,4 +65,10 @@ public class TestErrorController {
 	public String serviceUnavailable() {
 		throw new ExternalServiceUnavailableException();
 	}
+
+	// Проверка обработки ошибки 400 при нарушении бизнес-правил
+	@GetMapping("/bad-request")
+	public String badRequest() {
+		throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Некорректная сумма бюджета");
+	}
 }
