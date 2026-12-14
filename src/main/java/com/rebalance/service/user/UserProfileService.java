@@ -3,6 +3,8 @@ package com.rebalance.service.user;
 import com.rebalance.dto.request.user.UpdateUserProfileRequest;
 import com.rebalance.dto.response.user.UserProfileResponse;
 import com.rebalance.repository.user.UserProfileRepository;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -25,7 +27,8 @@ public class UserProfileService {
 
 	/** Сохраняет профиль пользователя, если его учётная запись существует. */
 	public UserProfileResponse updateProfile(int userId, UpdateUserProfileRequest request) {
-		return profileRepository.update(userId, request).orElseThrow(UserProfileService::unauthorized);
+		LocalDateTime updatedAt = LocalDateTime.now(ZoneOffset.UTC);
+		return profileRepository.update(userId, request, updatedAt).orElseThrow(UserProfileService::unauthorized);
 	}
 
 	/** Создаёт ответ для токена, чей пользователь больше не существует. */

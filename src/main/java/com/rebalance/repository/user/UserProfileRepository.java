@@ -5,6 +5,7 @@ import com.rebalance.dto.response.user.UserProfileResponse;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.time.LocalDateTime;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -34,12 +35,13 @@ public class UserProfileRepository {
 	}
 
 	/** Сохраняет имя, фамилию и ссылку на фото и возвращает обновлённый профиль. */
-	public Optional<UserProfileResponse> update(int userId, UpdateUserProfileRequest request) {
+	public Optional<UserProfileResponse> update(
+			int userId, UpdateUserProfileRequest request, LocalDateTime updatedAt) {
 		return jdbcClient
 				.sql("""
 				UPDATE "user"
 				SET first_name = :firstName, last_name = :lastName, avatar_url = :avatarUrl,
-					updated_at = CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
+					updated_at = :updatedAt
 				WHERE user_id = :userId
 				RETURNING user_id, email, first_name, last_name, avatar_url
 				""")
@@ -47,6 +49,7 @@ public class UserProfileRepository {
 				.param("firstName", request.firstName())
 				.param("lastName", request.lastName())
 				.param("avatarUrl", request.avatarUrl(), Types.VARCHAR)
+				.param("updatedAt", updatedAt)
 				.query((row, rowNumber) -> mapProfile(row))
 				.optional();
 	}
