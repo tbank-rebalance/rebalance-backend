@@ -151,7 +151,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Статус 400 или 422', () => pm.expect(pm.response.code).to.be.oneOf([400, 422]));",
+                  "pm.test('Статус 400', () => pm.response.to.have.status(400));",
                   "pm.test('Ответ в JSON', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('json'));"
                 ]
               }
@@ -195,7 +195,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Статус 400 или 422', () => pm.expect(pm.response.code).to.be.oneOf([400, 422]));",
+                  "pm.test('Статус 400', () => pm.response.to.have.status(400));",
                   "pm.test('Ответ в JSON', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('json'));"
                 ]
               }
@@ -228,7 +228,7 @@
                 "register"
               ]
             },
-            "description": "Нарушение правил валидации. По контракту 422; до слияния #9 приходит 400."
+            "description": "Нарушение правил валидации. По #9 возвращается 400, код 422 не используется."
           }
         },
         {
@@ -239,7 +239,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Статус 400 или 422', () => pm.expect(pm.response.code).to.be.oneOf([400, 422]));",
+                  "pm.test('Статус 400', () => pm.response.to.have.status(400));",
                   "pm.test('Ответ в JSON', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('json'));"
                 ]
               }
@@ -272,7 +272,7 @@
                 "register"
               ]
             },
-            "description": "Граница: на 1 короче минимума. Нарушение правил валидации. По контракту 422; до слияния #9 приходит 400."
+            "description": "Граница: на 1 короче минимума. Нарушение правил валидации. По #9 возвращается 400, код 422 не используется."
           }
         },
         {
@@ -371,7 +371,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Статус 400 или 422', () => pm.expect(pm.response.code).to.be.oneOf([400, 422]));",
+                  "pm.test('Статус 400', () => pm.response.to.have.status(400));",
                   "pm.test('Ответ в JSON', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('json'));"
                 ]
               }
@@ -404,7 +404,7 @@
                 "register"
               ]
             },
-            "description": "Граница: на 1 длиннее максимума. Нарушение правил валидации. По контракту 422; до слияния #9 приходит 400."
+            "description": "Граница: на 1 длиннее максимума. Нарушение правил валидации. По #9 возвращается 400, код 422 не используется."
           }
         },
         {
@@ -415,7 +415,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Статус 400 или 422', () => pm.expect(pm.response.code).to.be.oneOf([400, 422]));",
+                  "pm.test('Статус 400', () => pm.response.to.have.status(400));",
                   "pm.test('Ответ в JSON', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('json'));"
                 ]
               }
@@ -448,7 +448,7 @@
                 "register"
               ]
             },
-            "description": "Нужна хотя бы одна цифра. Нарушение правил валидации. По контракту 422; до слияния #9 приходит 400."
+            "description": "Нужна хотя бы одна цифра. Нарушение правил валидации. По #9 возвращается 400, код 422 не используется."
           }
         },
         {
@@ -459,7 +459,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Статус 400 или 422', () => pm.expect(pm.response.code).to.be.oneOf([400, 422]));",
+                  "pm.test('Статус 400', () => pm.response.to.have.status(400));",
                   "pm.test('Ответ в JSON', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('json'));"
                 ]
               }
@@ -492,7 +492,7 @@
                 "register"
               ]
             },
-            "description": "Нужна хотя бы одна буква. Нарушение правил валидации. По контракту 422; до слияния #9 приходит 400."
+            "description": "Нужна хотя бы одна буква. Нарушение правил валидации. По #9 возвращается 400, код 422 не используется."
           }
         },
         {
@@ -503,7 +503,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Статус 400 или 422', () => pm.expect(pm.response.code).to.be.oneOf([400, 422]));",
+                  "pm.test('Статус 400', () => pm.response.to.have.status(400));",
                   "pm.test('Ответ в JSON', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('json'));"
                 ]
               }
@@ -536,7 +536,7 @@
                 "register"
               ]
             },
-            "description": "Максимум 100 символов. Нарушение правил валидации. По контракту 422; до слияния #9 приходит 400."
+            "description": "Максимум 100 символов. Нарушение правил валидации. По #9 возвращается 400, код 422 не используется."
           }
         },
         {
@@ -723,7 +723,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Статус 400 или 422', () => pm.expect(pm.response.code).to.be.oneOf([400, 422]));",
+                  "pm.test('Статус 400', () => pm.response.to.have.status(400));",
                   "pm.test('Ответ в JSON', () => pm.expect(pm.response.headers.get('Content-Type')).to.include('json'));"
                 ]
               }
@@ -756,7 +756,538 @@
                 "login"
               ]
             },
-            "description": "Нарушение правил валидации. По контракту 422; до слияния #9 приходит 400."
+            "description": "Нарушение правил валидации. По #9 возвращается 400, код 422 не используется."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Обработка ошибок (#9)",
+      "description": "Проверки единой обработки ошибок API по задаче #9: формат ProblemDetail (RFC 9457), коды 400/404/405/415, отсутствие технических подробностей в ответах. Коды 401, 409, 500, 503 пока проверяются автотестами GlobalExceptionHandlerTest; на реальных эндпоинтах — после мержа #33, #38, #42.",
+      "item": [
+        {
+          "name": "ERR-01 Некорректный JSON",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Формат ProblemDetail', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  pm.expect(pm.response.json()).to.include.keys('title', 'status', 'detail');",
+                  "  pm.expect(pm.response.json().status).to.eql(pm.response.code);",
+                  "});",
+                  "pm.test('Нет технических подробностей', () => {",
+                  "  pm.expect(pm.response.text()).to.not.match(/Exception|stack|trace|SQL|at com\\./i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Тело не читается как JSON: 400, а не 500."
+          }
+        },
+        {
+          "name": "ERR-02 Запрос без тела",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Формат ProblemDetail', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  pm.expect(pm.response.json()).to.include.keys('title', 'status', 'detail');",
+                  "  pm.expect(pm.response.json().status).to.eql(pm.response.code);",
+                  "});",
+                  "pm.test('Нет технических подробностей', () => {",
+                  "  pm.expect(pm.response.text()).to.not.match(/Exception|stack|trace|SQL|at com\\./i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Тело отсутствует: 400."
+          }
+        },
+        {
+          "name": "ERR-03 Пустой объект",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Формат ProblemDetail', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  pm.expect(pm.response.json()).to.include.keys('title', 'status', 'detail');",
+                  "  pm.expect(pm.response.json().status).to.eql(pm.response.code);",
+                  "});",
+                  "pm.test('Нет технических подробностей', () => {",
+                  "  pm.expect(pm.response.text()).to.not.match(/Exception|stack|trace|SQL|at com\\./i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Нет обязательных полей: 400."
+          }
+        },
+        {
+          "name": "ERR-04 Нарушение валидации",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Формат ProblemDetail', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  pm.expect(pm.response.json()).to.include.keys('title', 'status', 'detail');",
+                  "  pm.expect(pm.response.json().status).to.eql(pm.response.code);",
+                  "});",
+                  "pm.test('Нет технических подробностей', () => {",
+                  "  pm.expect(pm.response.text()).to.not.match(/Exception|stack|trace|SQL|at com\\./i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"lena.mail.ru\",\n  \"password\": \"Secret123\",\n  \"firstName\": \"Анна\",\n  \"lastName\": \"Иванова\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Неверный формат email: 400 (по #9 код 422 не используется)."
+          }
+        },
+        {
+          "name": "ERR-05 Неверный тип значения",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Формат ProblemDetail', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  pm.expect(pm.response.json()).to.include.keys('title', 'status', 'detail');",
+                  "  pm.expect(pm.response.json().status).to.eql(pm.response.code);",
+                  "});",
+                  "pm.test('Нет технических подробностей', () => {",
+                  "  pm.expect(pm.response.text()).to.not.match(/Exception|stack|trace|SQL|at com\\./i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"lena@mail.ru\",\n  \"password\": {},\n  \"firstName\": \"Анна\",\n  \"lastName\": \"Иванова\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Объект вместо строки в поле password: 400."
+          }
+        },
+        {
+          "name": "ERR-06 Тело-массив вместо объекта",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Формат ProblemDetail', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  pm.expect(pm.response.json()).to.include.keys('title', 'status', 'detail');",
+                  "  pm.expect(pm.response.json().status).to.eql(pm.response.code);",
+                  "});",
+                  "pm.test('Нет технических подробностей', () => {",
+                  "  pm.expect(pm.response.text()).to.not.match(/Exception|stack|trace|SQL|at com\\./i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "[]",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Неверная структура тела: 400."
+          }
+        },
+        {
+          "name": "ERR-07 Неизвестный URL",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 404', () => pm.response.to.have.status(404));",
+                  "pm.test('Формат ProblemDetail', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  pm.expect(pm.response.json()).to.include.keys('title', 'status', 'detail');",
+                  "  pm.expect(pm.response.json().status).to.eql(pm.response.code);",
+                  "});",
+                  "pm.test('Нет технических подробностей', () => {",
+                  "  pm.expect(pm.response.text()).to.not.match(/Exception|stack|trace|SQL|at com\\./i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/unknown",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "unknown"
+              ]
+            },
+            "description": "Несуществующий маршрут: 404, а не 500."
+          }
+        },
+        {
+          "name": "ERR-08 Неподдерживаемый метод",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 405', () => pm.response.to.have.status(405));",
+                  "pm.test('Формат ProblemDetail', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  pm.expect(pm.response.json()).to.include.keys('title', 'status', 'detail');",
+                  "  pm.expect(pm.response.json().status).to.eql(pm.response.code);",
+                  "});",
+                  "pm.test('Нет технических подробностей', () => {",
+                  "  pm.expect(pm.response.text()).to.not.match(/Exception|stack|trace|SQL|at com\\./i);",
+                  "});",
+                  "pm.test('Заголовок Allow содержит POST', () => pm.expect(pm.response.headers.get('Allow')).to.include('POST'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "GET к маршруту, где разрешён только POST: 405 и заголовок Allow."
+          }
+        },
+        {
+          "name": "ERR-09 Неподдерживаемый Content-Type",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 415', () => pm.response.to.have.status(415));",
+                  "pm.test('Формат ProblemDetail', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  pm.expect(pm.response.json()).to.include.keys('title', 'status', 'detail');",
+                  "  pm.expect(pm.response.json().status).to.eql(pm.response.code);",
+                  "});",
+                  "pm.test('Нет технических подробностей', () => {",
+                  "  pm.expect(pm.response.text()).to.not.match(/Exception|stack|trace|SQL|at com\\./i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "text/plain"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "hello",
+              "options": {
+                "raw": {
+                  "language": "text"
+                }
+              }
+            },
+            "description": "Тело text/plain вместо JSON: 415."
+          }
+        },
+        {
+          "name": "ERR-10 Вход без пароля",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 400', () => pm.response.to.have.status(400));",
+                  "pm.test('Формат ProblemDetail', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  pm.expect(pm.response.json()).to.include.keys('title', 'status', 'detail');",
+                  "  pm.expect(pm.response.json().status).to.eql(pm.response.code);",
+                  "});",
+                  "pm.test('Нет технических подробностей', () => {",
+                  "  pm.expect(pm.response.text()).to.not.match(/Exception|stack|trace|SQL|at com\\./i);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"lena@mail.ru\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Нет обязательного поля password: 400."
+          }
+        },
+        {
+          "name": "ERR-11 Пароль не возвращается в ответе",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 501', () => pm.response.to.have.status(501));",
+                  "pm.test('Формат ProblemDetail', () => {",
+                  "  pm.expect(pm.response.headers.get('Content-Type')).to.include('application/problem+json');",
+                  "  pm.expect(pm.response.json()).to.include.keys('title', 'status', 'detail');",
+                  "  pm.expect(pm.response.json().status).to.eql(pm.response.code);",
+                  "});",
+                  "pm.test('Нет технических подробностей', () => {",
+                  "  pm.expect(pm.response.text()).to.not.match(/Exception|stack|trace|SQL|at com\\./i);",
+                  "});",
+                  "pm.test('Пароль не возвращается', () => pm.expect(pm.response.text()).to.not.include('Secret123'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"lena@mail.ru\",\n  \"password\": \"Secret123\",\n  \"firstName\": \"Анна\",\n  \"lastName\": \"Иванова\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Корректный запрос. Пока бизнес-логика не влита (#12, PR #33), сервис отвечает 501 в формате ProblemDetail. После мержа #33 ожидать 201."
           }
         }
       ]
