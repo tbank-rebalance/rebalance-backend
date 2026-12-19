@@ -1,6 +1,7 @@
 package com.rebalance.controller.goal;
 
 import com.rebalance.common.exception.UnauthorizedException;
+import com.rebalance.controller.CurrentUser;
 import com.rebalance.dto.request.goal.SaveGoalRequest;
 import com.rebalance.dto.response.goal.GoalResponse;
 import com.rebalance.service.goal.GoalService;
@@ -45,7 +46,7 @@ public class GoalController {
 	@ApiResponse(responseCode = "201", description = "Цель создана")
 	@ApiResponse(responseCode = "400", description = "Некорректные параметры цели", content = @Content)
 	public GoalResponse create(Principal principal, @Valid @RequestBody SaveGoalRequest request) {
-		return goals.create(currentUserId(principal), request);
+		return goals.create(CurrentUser.requireId(principal, UnauthorizedException::new), request);
 	}
 
 	/** Возвращает цели текущего пользователя. */
@@ -53,7 +54,7 @@ public class GoalController {
 	@Operation(summary = "Получить список своих целей накоплений")
 	@ApiResponse(responseCode = "200", description = "Список целей")
 	public List<GoalResponse> list(Principal principal) {
-		return goals.list(currentUserId(principal));
+		return goals.list(CurrentUser.requireId(principal, UnauthorizedException::new));
 	}
 
 	/** Возвращает одну цель текущего пользователя. */
@@ -62,7 +63,7 @@ public class GoalController {
 	@ApiResponse(responseCode = "200", description = "Данные цели")
 	@ApiResponse(responseCode = "404", description = "Цель не найдена", content = @Content)
 	public GoalResponse get(Principal principal, @PathVariable int goalId) {
-		return goals.get(currentUserId(principal), goalId);
+		return goals.get(CurrentUser.requireId(principal, UnauthorizedException::new), goalId);
 	}
 
 	/** Обновляет параметры цели текущего пользователя. */
@@ -73,7 +74,7 @@ public class GoalController {
 	@ApiResponse(responseCode = "404", description = "Цель не найдена", content = @Content)
 	public GoalResponse update(
 			Principal principal, @PathVariable int goalId, @Valid @RequestBody SaveGoalRequest request) {
-		return goals.update(currentUserId(principal), goalId, request);
+		return goals.update(CurrentUser.requireId(principal, UnauthorizedException::new), goalId, request);
 	}
 
 	/** Удаляет цель текущего пользователя. */
@@ -83,21 +84,6 @@ public class GoalController {
 	@ApiResponse(responseCode = "204", description = "Цель удалена", content = @Content)
 	@ApiResponse(responseCode = "404", description = "Цель не найдена", content = @Content)
 	public void delete(Principal principal, @PathVariable int goalId) {
-		goals.delete(currentUserId(principal), goalId);
-	}
-
-	/** Читает идентификатор владельца из подтверждённой аутентификации. */
-	private static int currentUserId(Principal principal) {
-		if (principal != null) {
-			try {
-				int userId = Integer.parseInt(principal.getName());
-				if (userId > 0) {
-					return userId;
-				}
-			} catch (NumberFormatException exception) {
-				throw new UnauthorizedException();
-			}
-		}
-		throw new UnauthorizedException();
+		goals.delete(CurrentUser.requireId(principal, UnauthorizedException::new), goalId);
 	}
 }

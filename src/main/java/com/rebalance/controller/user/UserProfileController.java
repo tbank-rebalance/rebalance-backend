@@ -1,5 +1,6 @@
 package com.rebalance.controller.user;
 
+import com.rebalance.controller.CurrentUser;
 import com.rebalance.dto.request.user.UpdateUserProfileRequest;
 import com.rebalance.dto.response.user.UserProfileResponse;
 import com.rebalance.service.user.UserProfileService;
@@ -41,7 +42,9 @@ public class UserProfileController {
 	@ApiResponse(responseCode = "200", description = "Данные профиля")
 	@ApiResponse(responseCode = "401", description = "Требуется авторизация", content = @Content)
 	public UserProfileResponse getProfile(Principal principal) {
-		return profileService.getProfile(currentUserId(principal)).orElseThrow(UserProfileController::unauthorized);
+		return profileService
+				.getProfile(CurrentUser.requireId(principal, UserProfileController::unauthorized))
+				.orElseThrow(UserProfileController::unauthorized);
 	}
 
 	/** Изменяет имя, фамилию и ссылку на фото авторизованного пользователя. */
@@ -53,23 +56,8 @@ public class UserProfileController {
 	public UserProfileResponse updateProfile(
 			Principal principal, @Valid @RequestBody UpdateUserProfileRequest request) {
 		return profileService
-				.updateProfile(currentUserId(principal), request)
+				.updateProfile(CurrentUser.requireId(principal, UserProfileController::unauthorized), request)
 				.orElseThrow(UserProfileController::unauthorized);
-	}
-
-	/** Читает идентификатор пользователя из подтверждённой сервером аутентификации. */
-	private static int currentUserId(Principal principal) {
-		if (principal != null) {
-			try {
-				int userId = Integer.parseInt(principal.getName());
-				if (userId > 0) {
-					return userId;
-				}
-			} catch (NumberFormatException exception) {
-				throw unauthorized();
-			}
-		}
-		throw unauthorized();
 	}
 
 	/** Создаёт ответ для отсутствующей или недействительной аутентификации. */
