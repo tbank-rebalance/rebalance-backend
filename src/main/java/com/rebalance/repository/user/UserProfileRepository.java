@@ -35,8 +35,7 @@ public class UserProfileRepository {
 	}
 
 	/** Сохраняет имя, фамилию и ссылку на фото и возвращает обновлённый профиль. */
-	public Optional<UserProfileResponse> update(
-			int userId, UpdateUserProfileRequest request, LocalDateTime updatedAt) {
+	public Optional<UserProfileResponse> update(int userId, UpdateUserProfileRequest request, LocalDateTime updatedAt) {
 		return jdbcClient
 				.sql("""
 				UPDATE "user"
