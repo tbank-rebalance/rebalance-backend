@@ -21,6 +21,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -49,6 +50,9 @@ class GoalApiTests {
 
 	@Autowired
 	private Clock clock;
+
+	@Autowired
+	private JdbcClient jdbc;
 
 	/** Проверяет CRUD, несколько целей и недоступность чужой цели для чтения и записи. */
 	@Test
@@ -111,12 +115,62 @@ class GoalApiTests {
 				.andExpect(status().isBadRequest());
 	}
 
+	/** Проверяет начисление, повтор, конфликт ключей и границы расчёта. */
+	@Test
+	void contributesOnceAndReturnsUpdatedProgress() throws Exception {
+		String owner = bearerToken();
+		String other = bearerToken();
+		LocalDate today = LocalDate.now(clock);
+		int goalId = create(owner, "Резерв", today.plusMonths(2));
+
+		mvc.perform(contribution(owner, goalId, "first", "501.00"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.currentAmount").value(501))
+				.andExpect(jsonPath("$.progressPercent").value(25.05))
+				.andExpect(jsonPath("$.remainingAmount").value(1499))
+				.andExpect(jsonPath("$.recommendedMonthlyContribution").value(749.5));
+		mvc.perform(contribution(owner, goalId, "first", "501"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.currentAmount").value(501));
+		mvc.perform(contribution(owner, goalId, "first", "502")).andExpect(status().isConflict());
+		mvc.perform(contribution(other, goalId, "first", "501")).andExpect(status().isNotFound());
+		mvc.perform(contribution(owner, goalId, "", "1.00")).andExpect(status().isBadRequest());
+		mvc.perform(contribution(owner, goalId, "zero", "0")).andExpect(status().isBadRequest());
+
+		mvc.perform(contribution(owner, goalId, "second", "1500"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.currentAmount").value(2001))
+				.andExpect(jsonPath("$.progressPercent").value(100))
+				.andExpect(jsonPath("$.remainingAmount").value(0))
+				.andExpect(jsonPath("$.recommendedMonthlyContribution").value(0))
+				.andExpect(jsonPath("$.status").value("COMPLETED"));
+
+		int expiredGoalId = create(owner, "Поездка", today.plusDays(1));
+		jdbc.sql("UPDATE savings_goal SET deadline = :deadline WHERE goal_id = :goalId")
+				.param("deadline", today.minusDays(1))
+				.param("goalId", expiredGoalId)
+				.update();
+		mvc.perform(get("/goals/{goalId}", expiredGoalId).header(HttpHeaders.AUTHORIZATION, owner))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("EXPIRED"))
+				.andExpect(jsonPath("$.recommendedMonthlyContribution").isEmpty());
+	}
+
+	/** Создаёт запрос пополнения с указанным ключом. */
+	private static MockHttpServletRequestBuilder contribution(String token, int goalId, String key, String amount) {
+		return post("/goals/{goalId}/contributions", goalId)
+				.header(HttpHeaders.AUTHORIZATION, token)
+				.header("Idempotency-Key", key)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"amount\":" + amount + "}");
+	}
+
 	/** Создаёт цель через API и проверяет её начальное состояние. */
 	private int create(String token, String title, LocalDate deadline) throws Exception {
 		var result = mvc.perform(save(post("/goals"), token, title, "2000.00", deadline))
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.currentAmount").value(0))
-				.andExpect(jsonPath("$.status").value("ACTIVE"))
+				.andExpect(jsonPath("$.status").value(deadline.isAfter(LocalDate.now(clock)) ? "ACTIVE" : "EXPIRED"))
 				.andReturn();
 		return json.readTree(result.getResponse().getContentAsString())
 				.get("goalId")

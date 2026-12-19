@@ -10,4 +10,7 @@ public record GoalResponse(
 		BigDecimal targetAmount,
 		BigDecimal currentAmount,
 		LocalDate deadline,
-		String status) {}
+		String status,
+		BigDecimal progressPercent,
+		BigDecimal remainingAmount,
+		BigDecimal recommendedMonthlyContribution) {}

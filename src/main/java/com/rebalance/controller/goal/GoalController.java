@@ -2,6 +2,7 @@ package com.rebalance.controller.goal;
 
 import com.rebalance.common.exception.UnauthorizedException;
 import com.rebalance.controller.CurrentUser;
+import com.rebalance.dto.request.goal.ContributeGoalRequest;
 import com.rebalance.dto.request.goal.SaveGoalRequest;
 import com.rebalance.dto.response.goal.GoalResponse;
 import com.rebalance.service.goal.GoalService;
@@ -11,6 +12,9 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import java.security.Principal;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -20,6 +24,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -75,6 +80,25 @@ public class GoalController {
 	public GoalResponse update(
 			Principal principal, @PathVariable int goalId, @Valid @RequestBody SaveGoalRequest request) {
 		return goals.update(CurrentUser.requireId(principal, UnauthorizedException::new), goalId, request);
+	}
+
+	/** Пополняет свою цель; повтор с тем же ключом не меняет баланс. */
+	@PostMapping("/{goalId}/contributions")
+	@Operation(
+			summary = "Пополнить свою цель накоплений",
+			description =
+					"Передайте уникальный Idempotency-Key и используйте его повторно только для того же пополнения.")
+	@ApiResponse(responseCode = "200", description = "Актуальное состояние цели")
+	@ApiResponse(responseCode = "400", description = "Некорректная сумма или ключ пополнения", content = @Content)
+	@ApiResponse(responseCode = "404", description = "Цель не найдена", content = @Content)
+	@ApiResponse(responseCode = "409", description = "Ключ уже использован для другого пополнения", content = @Content)
+	public GoalResponse contribute(
+			Principal principal,
+			@PathVariable int goalId,
+			@RequestHeader("Idempotency-Key") @NotBlank @Size(max = 255) @Pattern(regexp = "[!-~]+") String key,
+			@Valid @RequestBody ContributeGoalRequest request) {
+		return goals.contribute(
+				CurrentUser.requireId(principal, UnauthorizedException::new), goalId, key, request.amount());
 	}
 
 	/** Удаляет цель текущего пользователя. */
