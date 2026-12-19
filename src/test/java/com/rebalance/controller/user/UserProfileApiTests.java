@@ -95,6 +95,8 @@ class UserProfileApiTests {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("{\"firstName\":\"Иван\",\"lastName\":\"Иванов\"}"))
 				.andExpect(status().isUnauthorized());
+		mvc.perform(update("{\"firstName\":\"Иван\",\"lastName\":\"Иванов\"}").principal(() -> "999"))
+				.andExpect(status().isUnauthorized());
 		mvc.perform(update("{\"lastName\":\"Иванов\"}")).andExpect(status().isBadRequest());
 		mvc.perform(update("{\"firstName\":\"Иван\",\"lastName\":\"Иванов\",\"avatarUrl\":\"file:///tmp/photo.png\"}"))
 				.andExpect(status().isBadRequest());

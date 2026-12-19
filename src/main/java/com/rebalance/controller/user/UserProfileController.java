@@ -41,7 +41,7 @@ public class UserProfileController {
 	@ApiResponse(responseCode = "200", description = "Данные профиля")
 	@ApiResponse(responseCode = "401", description = "Требуется авторизация", content = @Content)
 	public UserProfileResponse getProfile(Principal principal) {
-		return profileService.getProfile(currentUserId(principal));
+		return profileService.getProfile(currentUserId(principal)).orElseThrow(UserProfileController::unauthorized);
 	}
 
 	/** Изменяет имя, фамилию и ссылку на фото авторизованного пользователя. */
@@ -52,7 +52,9 @@ public class UserProfileController {
 	@ApiResponse(responseCode = "401", description = "Требуется авторизация", content = @Content)
 	public UserProfileResponse updateProfile(
 			Principal principal, @Valid @RequestBody UpdateUserProfileRequest request) {
-		return profileService.updateProfile(currentUserId(principal), request);
+		return profileService
+				.updateProfile(currentUserId(principal), request)
+				.orElseThrow(UserProfileController::unauthorized);
 	}
 
 	/** Читает идентификатор пользователя из подтверждённой сервером аутентификации. */
@@ -64,9 +66,14 @@ public class UserProfileController {
 					return userId;
 				}
 			} catch (NumberFormatException exception) {
-				throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Требуется авторизация");
+				throw unauthorized();
 			}
 		}
-		throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Требуется авторизация");
+		throw unauthorized();
+	}
+
+	/** Создаёт ответ для отсутствующей или недействительной аутентификации. */
+	private static ResponseStatusException unauthorized() {
+		return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Требуется авторизация");
 	}
 }
