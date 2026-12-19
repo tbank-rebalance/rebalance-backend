@@ -21,7 +21,7 @@ public record UpdateUserProfileRequest(
 		String lastName,
 
 		@Schema(
-				description = "Ссылка на фотографию. null или отсутствие поля удаляет ссылку.",
+				description = "Ссылка на фотографию по HTTP или HTTPS. null или отсутствие поля удаляет ссылку.",
 				example = "https://example.com/avatar.png")
 		@Size(min = 1, max = 500)
 		@URL(regexp = "https?://.+", flags = Pattern.Flag.CASE_INSENSITIVE)
