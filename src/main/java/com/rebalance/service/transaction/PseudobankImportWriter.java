@@ -5,6 +5,7 @@ import com.rebalance.dto.response.transaction.TransactionImportResponse;
 import com.rebalance.integration.pseudobank.PseudobankClient;
 import com.rebalance.integration.pseudobank.PseudobankStatement;
 import com.rebalance.repository.transaction.PseudobankAccountRepository;
+import java.time.YearMonth;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,7 +30,12 @@ public class PseudobankImportWriter {
 	/** Сохраняет счета и операции после получения всех выписок. */
 	@Transactional
 	public TransactionImportResponse save(
-			int userId, String ownerId, Map<String, String> currencies, List<PseudobankStatement> rows, int rejected) {
+			int userId,
+			String ownerId,
+			Map<String, String> currencies,
+			List<PseudobankStatement> rows,
+			int rejected,
+			YearMonth month) {
 		if (!accounts.lockOwner(userId, ownerId)) {
 			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Привязка к псевдобанку отсутствует");
 		}
@@ -51,7 +57,7 @@ public class PseudobankImportWriter {
 						row.mcc(),
 						row.description()))
 				.toList();
-		var result = bankImportService.importOperations(userId, operations);
+		var result = bankImportService.importOperations(userId, operations, month);
 		return new TransactionImportResponse(result.importedCount(), result.skippedCount(), rejected);
 	}
 }

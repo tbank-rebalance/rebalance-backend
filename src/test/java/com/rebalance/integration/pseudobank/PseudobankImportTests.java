@@ -2,6 +2,7 @@ package com.rebalance.integration.pseudobank;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -24,6 +25,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -164,6 +166,73 @@ class PseudobankImportTests {
 						.query(String.class)
 						.list())
 				.containsExactlyInAnyOrder("start", "end");
+	}
+
+	/** Привязывает операции к бюджету выписки и позволяет назначить категорию владельца. */
+	@Test
+	void assignsCategoryToImportedOperationWithOwnedMonthlyBudget() throws Exception {
+		jdbcClient
+				.sql(
+						"INSERT INTO budget (budget_id, user_id, month, total_amount) VALUES (301, 201, '2026-11-01', 10000)")
+				.update();
+		jdbcClient
+				.sql(
+						"INSERT INTO category (category_id, budget_id, name, limit_type_id, limit_value) VALUES (301, 301, 'Food', 2, 1000)")
+				.update();
+		replies = Map.of(
+				"/accounts", Reply.ok(ACCOUNTS),
+				"/accounts/acc-001/transactions?month=2026-11", Reply.ok("[" + TRANSFER.formatted("acc-001") + "]"),
+				"/accounts/acc-002/transactions?month=2026-11", Reply.ok("[]"));
+		mvc.perform(importRequest()).andExpect(status().isOk());
+		int transactionId = jdbcClient
+				.sql("SELECT transaction_id FROM transaction WHERE user_id = 201 AND budget_id = 301")
+				.query(Integer.class)
+				.single();
+		mvc.perform(put("/transactions/{id}/category", transactionId)
+						.principal(() -> "201")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"categoryId\":301}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.categoryId").value(301));
+	}
+
+	/** Без бюджета операция сохраняется и получает категорию после его создания. */
+	@Test
+	void assignsCategoryWhenBudgetIsCreatedAfterImport() throws Exception {
+		replies = Map.of(
+				"/accounts", Reply.ok(ACCOUNTS),
+				"/accounts/acc-001/transactions?month=2026-11", Reply.ok("[" + TRANSFER.formatted("acc-001") + "]"),
+				"/accounts/acc-002/transactions?month=2026-11", Reply.ok("[]"));
+		mvc.perform(importRequest()).andExpect(status().isOk());
+		int transactionId = jdbcClient
+				.sql("SELECT transaction_id FROM transaction WHERE user_id = 201 AND budget_id IS NULL")
+				.query(Integer.class)
+				.single();
+		jdbcClient
+				.sql(
+						"INSERT INTO budget (budget_id, user_id, month, total_amount) VALUES (302, 201, '2026-11-01', 10000), (303, 201, '2026-10-01', 10000)")
+				.update();
+		jdbcClient
+				.sql(
+						"INSERT INTO category (category_id, budget_id, name, limit_type_id, limit_value) VALUES (302, 302, 'Food', 2, 1000), (303, 303, 'Wrong month', 2, 1000)")
+				.update();
+		mvc.perform(put("/transactions/{id}/category", transactionId)
+						.principal(() -> "201")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"categoryId\":303}"))
+				.andExpect(status().isNotFound());
+		mvc.perform(put("/transactions/{id}/category", transactionId)
+						.principal(() -> "201")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("{\"categoryId\":302}"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.categoryId").value(302));
+		assertThat(jdbcClient
+						.sql("SELECT budget_id FROM transaction WHERE transaction_id = :id")
+						.param("id", transactionId)
+						.query(Integer.class)
+						.single())
+				.isEqualTo(302);
 	}
 
 	/** Пустая выписка считается успешным импортом с нулём новых операций. */
