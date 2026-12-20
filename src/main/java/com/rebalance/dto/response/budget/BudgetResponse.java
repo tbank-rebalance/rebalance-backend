@@ -7,7 +7,12 @@ import java.time.YearMonth;
 
 /*Информация о месячном бюджете пользователя*/
 public record BudgetResponse(
-		Integer id, YearMonth month, BigDecimal totalAmount, LocalDateTime createdAt, LocalDateTime updatedAt) {
+		Integer id,
+		YearMonth month,
+		BigDecimal totalAmount,
+		LocalDateTime createdAt,
+		LocalDateTime updatedAt,
+		long version) {
 
 	/*Преобразует сущность бюджета в DTO ответа*/
 	public static BudgetResponse from(Budget budget) {
@@ -16,6 +21,7 @@ public record BudgetResponse(
 				budget.getMonth(),
 				budget.getTotalAmount(),
 				budget.getCreatedAt(),
-				budget.getUpdatedAt());
+				budget.getUpdatedAt(),
+				budget.getVersion());
 	}
 }

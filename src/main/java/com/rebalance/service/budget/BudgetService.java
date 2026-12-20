@@ -15,13 +15,15 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-/*Сервис управления месячными бюджетами пользователей*/
+/*Сервис управления месячными бюджетами пользователей
+Идентификатор пользователя должен передаваться из проверенного контекста аутентификации*/
 @Service
 @Transactional(readOnly = true)
 public class BudgetService {
@@ -30,6 +32,8 @@ public class BudgetService {
 	private static final String BUDGET_NOT_FOUND = "Бюджет не найден";
 
 	private static final String BUDGET_ALREADY_EXISTS = "Бюджет на выбранный месяц уже существует";
+
+	private static final String BUDGET_VERSION_CONFLICT = "Бюджет уже был изменен. Получите актуальные данные";
 
 	private final BudgetRepository budgetRepository;
 	private final Validator validator;
@@ -99,13 +103,21 @@ public class BudgetService {
 		Budget budget = findOwnedBudget(userId, budgetId);
 		validateRequest(request);
 
+		if (budget.getVersion() != request.expectedVersion()) {
+			throw new ConflictException(BUDGET_VERSION_CONFLICT);
+		}
+
 		if (budget.getTotalAmount().compareTo(request.totalAmount()) == 0) {
 			return BudgetResponse.from(budget);
 		}
 
 		budget.updateTotalAmount(request.totalAmount().setScale(2));
-		Budget updatedBudget = budgetRepository.saveAndFlush(budget);
-		return BudgetResponse.from(updatedBudget);
+		try {
+			Budget updatedBudget = budgetRepository.saveAndFlush(budget);
+			return BudgetResponse.from(updatedBudget);
+		} catch (OptimisticLockingFailureException ex) {
+			throw new ConflictException(BUDGET_VERSION_CONFLICT);
+		}
 	}
 
 	/*Находит бюджет с учетом его принадлежности пользователю*/
@@ -115,7 +127,7 @@ public class BudgetService {
 				.orElseThrow(() -> new ResourceNotFoundException(BUDGET_NOT_FOUND));
 	}
 
-	/*Проверяет существование авторизованного пользователя*/
+	/*Проверяет существование пользователя*/
 	private void validateUser(Integer userId) {
 		if (userId == null || userId <= 0) {
 			throw new UnauthorizedException();
@@ -129,7 +141,7 @@ public class BudgetService {
 				)
 				""", Boolean.class, userId);
 
-		if (!Boolean.TRUE.equals(exists)) {
+		if (!exists) {
 			throw new UnauthorizedException();
 		}
 	}

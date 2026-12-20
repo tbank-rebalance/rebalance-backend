@@ -32,22 +32,25 @@ class BudgetRequestValidationTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"0.01", "1", "100.50", "50000.00", "9999999999.99"})
+	@ValueSource(strings = {"0", "0.01", "1", "100.50", "50000.00", "9999999999.99"})
 	void shouldAcceptValidCreateBudgetAmount(String amount) {
 		CreateBudgetRequest request = new CreateBudgetRequest(MONTH, new BigDecimal(amount));
+
 		assertTrue(validator.validate(request).isEmpty());
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"0", "-1", "-50000.00", "0.001", "100.123", "10000000000.00"})
+	@ValueSource(strings = {"-1", "-50000.00", "0.001", "100.123", "10000000000.00"})
 	void shouldRejectInvalidCreateBudgetAmount(String amount) {
 		CreateBudgetRequest request = new CreateBudgetRequest(MONTH, new BigDecimal(amount));
+
 		assertFalse(validator.validate(request).isEmpty());
 	}
 
 	@Test
 	void shouldRejectCreateRequestWithoutMonth() {
 		CreateBudgetRequest request = new CreateBudgetRequest(null, new BigDecimal("50000.00"));
+
 		assertTrue(validator.validate(request).stream()
 				.anyMatch(violation -> violation.getPropertyPath().toString().equals("month")));
 	}
@@ -55,28 +58,48 @@ class BudgetRequestValidationTest {
 	@Test
 	void shouldRejectCreateRequestWithoutAmount() {
 		CreateBudgetRequest request = new CreateBudgetRequest(MONTH, null);
+
 		assertTrue(validator.validate(request).stream()
 				.anyMatch(violation -> violation.getPropertyPath().toString().equals("totalAmount")));
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"0.01", "1", "75000.00", "9999999999.99"})
+	@ValueSource(strings = {"0", "0.01", "1", "75000.00", "9999999999.99"})
 	void shouldAcceptValidUpdateBudgetAmount(String amount) {
-		UpdateBudgetRequest request = new UpdateBudgetRequest(new BigDecimal(amount));
+		UpdateBudgetRequest request = new UpdateBudgetRequest(new BigDecimal(amount), 0L);
+
 		assertTrue(validator.validate(request).isEmpty());
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"0", "-100", "0.001", "50000.123", "10000000000.00"})
+	@ValueSource(strings = {"-100", "0.001", "50000.123", "10000000000.00"})
 	void shouldRejectInvalidUpdateBudgetAmount(String amount) {
-		UpdateBudgetRequest request = new UpdateBudgetRequest(new BigDecimal(amount));
+		UpdateBudgetRequest request = new UpdateBudgetRequest(new BigDecimal(amount), 0L);
+
 		assertFalse(validator.validate(request).isEmpty());
 	}
 
 	@Test
 	void shouldRejectUpdateRequestWithoutAmount() {
-		UpdateBudgetRequest request = new UpdateBudgetRequest(null);
+		UpdateBudgetRequest request = new UpdateBudgetRequest(null, 0L);
+
 		assertTrue(validator.validate(request).stream()
 				.anyMatch(violation -> violation.getPropertyPath().toString().equals("totalAmount")));
+	}
+
+	@Test
+	void shouldRejectUpdateWithoutVersion() {
+		UpdateBudgetRequest request = new UpdateBudgetRequest(new BigDecimal("1000.00"), null);
+
+		assertTrue(validator.validate(request).stream()
+				.anyMatch(violation -> violation.getPropertyPath().toString().equals("expectedVersion")));
+	}
+
+	@Test
+	void shouldRejectNegativeVersion() {
+		UpdateBudgetRequest request = new UpdateBudgetRequest(new BigDecimal("1000.00"), -1L);
+
+		assertTrue(validator.validate(request).stream()
+				.anyMatch(violation -> violation.getPropertyPath().toString().equals("expectedVersion")));
 	}
 }

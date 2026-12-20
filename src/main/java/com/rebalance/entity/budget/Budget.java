@@ -8,6 +8,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -30,6 +31,10 @@ public class Budget {
 
 	@Column(name = "total_amount", nullable = false, precision = 12, scale = 2)
 	private BigDecimal totalAmount;
+
+	@Version
+	@Column(nullable = false)
+	private long version;
 
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private LocalDateTime createdAt;
@@ -76,6 +81,11 @@ public class Budget {
 	/*Возвращает общую сумму бюджета*/
 	public BigDecimal getTotalAmount() {
 		return totalAmount;
+	}
+
+	/*Возвращает текущую версию бюджета*/
+	public long getVersion() {
+		return version;
 	}
 
 	/*Возвращает дату создания бюджета*/

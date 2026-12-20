@@ -38,6 +38,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
@@ -81,15 +82,18 @@ class BudgetServiceTest {
 	@Test
 	void shouldCreateBudget() {
 		mockExistingUser(USER_ID);
+
 		when(budgetRepository.existsByUserIdAndMonth(USER_ID, MONTH.atDay(1))).thenReturn(false);
 
 		when(budgetRepository.saveAndFlush(any(Budget.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
 		CreateBudgetRequest request = new CreateBudgetRequest(MONTH, INITIAL_AMOUNT);
+
 		BudgetResponse response = budgetService.createBudget(USER_ID, request);
 
 		assertEquals(MONTH, response.month());
 		assertEquals(INITIAL_AMOUNT, response.totalAmount());
+		assertEquals(0L, response.version());
 
 		ArgumentCaptor<Budget> captor = ArgumentCaptor.forClass(Budget.class);
 
@@ -147,7 +151,7 @@ class BudgetServiceTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"0", "-100", "100.123", "10000000000"})
+	@ValueSource(strings = {"-100", "100.123", "10000000000"})
 	void shouldRejectInvalidCreateAmount(String amount) {
 		mockExistingUser(USER_ID);
 
@@ -235,6 +239,7 @@ class BudgetServiceTest {
 
 		assertEquals(MONTH, response.month());
 		assertEquals(INITIAL_AMOUNT, response.totalAmount());
+		assertEquals(budget.getVersion(), response.version());
 	}
 
 	@Test
@@ -248,6 +253,7 @@ class BudgetServiceTest {
 
 		assertEquals(MONTH, response.month());
 		assertEquals(INITIAL_AMOUNT, response.totalAmount());
+		assertEquals(0L, response.version());
 	}
 
 	@Test
@@ -291,7 +297,7 @@ class BudgetServiceTest {
 
 		when(budgetRepository.saveAndFlush(budget)).thenReturn(budget);
 
-		UpdateBudgetRequest request = new UpdateBudgetRequest(UPDATED_AMOUNT);
+		UpdateBudgetRequest request = new UpdateBudgetRequest(UPDATED_AMOUNT, budget.getVersion());
 
 		BudgetResponse response = budgetService.updateBudget(USER_ID, BUDGET_ID, request);
 
@@ -311,17 +317,18 @@ class BudgetServiceTest {
 
 		when(budgetRepository.findByIdAndUserId(BUDGET_ID, USER_ID)).thenReturn(Optional.of(budget));
 
-		UpdateBudgetRequest request = new UpdateBudgetRequest(new BigDecimal("50000.0"));
+		UpdateBudgetRequest request = new UpdateBudgetRequest(new BigDecimal("50000.0"), budget.getVersion());
 
 		BudgetResponse response = budgetService.updateBudget(USER_ID, BUDGET_ID, request);
 
 		assertEquals(INITIAL_AMOUNT, response.totalAmount());
+		assertEquals(budget.getVersion(), response.version());
 
 		verify(budgetRepository, never()).saveAndFlush(any(Budget.class));
 	}
 
 	@ParameterizedTest
-	@ValueSource(strings = {"0", "-100", "100.123", "10000000000"})
+	@ValueSource(strings = {"-100", "100.123", "10000000000"})
 	void shouldRejectInvalidUpdateAmount(String amount) {
 		mockExistingUser(USER_ID);
 
@@ -329,7 +336,7 @@ class BudgetServiceTest {
 
 		when(budgetRepository.findByIdAndUserId(BUDGET_ID, USER_ID)).thenReturn(Optional.of(budget));
 
-		UpdateBudgetRequest request = new UpdateBudgetRequest(new BigDecimal(amount));
+		UpdateBudgetRequest request = new UpdateBudgetRequest(new BigDecimal(amount), budget.getVersion());
 
 		ResponseStatusException exception = assertThrows(
 				ResponseStatusException.class, () -> budgetService.updateBudget(USER_ID, BUDGET_ID, request));
@@ -346,7 +353,23 @@ class BudgetServiceTest {
 
 		when(budgetRepository.findByIdAndUserId(BUDGET_ID, USER_ID)).thenReturn(Optional.of(createTestBudget()));
 
-		UpdateBudgetRequest request = new UpdateBudgetRequest(null);
+		UpdateBudgetRequest request = new UpdateBudgetRequest(null, 0L);
+
+		ResponseStatusException exception = assertThrows(
+				ResponseStatusException.class, () -> budgetService.updateBudget(USER_ID, BUDGET_ID, request));
+
+		assertEquals(HttpStatus.BAD_REQUEST, exception.getStatusCode());
+
+		verify(budgetRepository, never()).saveAndFlush(any(Budget.class));
+	}
+
+	@Test
+	void shouldRejectUpdateWithoutVersion() {
+		mockExistingUser(USER_ID);
+
+		when(budgetRepository.findByIdAndUserId(BUDGET_ID, USER_ID)).thenReturn(Optional.of(createTestBudget()));
+
+		UpdateBudgetRequest request = new UpdateBudgetRequest(UPDATED_AMOUNT, null);
 
 		ResponseStatusException exception = assertThrows(
 				ResponseStatusException.class, () -> budgetService.updateBudget(USER_ID, BUDGET_ID, request));
@@ -362,7 +385,7 @@ class BudgetServiceTest {
 
 		when(budgetRepository.findByIdAndUserId(BUDGET_ID, OTHER_USER_ID)).thenReturn(Optional.empty());
 
-		UpdateBudgetRequest request = new UpdateBudgetRequest(UPDATED_AMOUNT);
+		UpdateBudgetRequest request = new UpdateBudgetRequest(UPDATED_AMOUNT, 0L);
 
 		assertThrows(
 				ResourceNotFoundException.class, () -> budgetService.updateBudget(OTHER_USER_ID, BUDGET_ID, request));
@@ -376,11 +399,47 @@ class BudgetServiceTest {
 
 		when(budgetRepository.findByIdAndUserId(BUDGET_ID, USER_ID)).thenReturn(Optional.empty());
 
-		UpdateBudgetRequest request = new UpdateBudgetRequest(UPDATED_AMOUNT);
+		UpdateBudgetRequest request = new UpdateBudgetRequest(UPDATED_AMOUNT, 0L);
 
 		assertThrows(ResourceNotFoundException.class, () -> budgetService.updateBudget(USER_ID, BUDGET_ID, request));
 
 		verify(budgetRepository, never()).saveAndFlush(any(Budget.class));
+	}
+
+	// Проверка версий бюджета
+
+	@ParameterizedTest
+	@ValueSource(strings = {"50000.00", "75000.00"})
+	void shouldRejectUpdateWithIncorrectVersion(String amount) {
+		mockExistingUser(USER_ID);
+
+		Budget budget = createTestBudget();
+
+		when(budgetRepository.findByIdAndUserId(BUDGET_ID, USER_ID)).thenReturn(Optional.of(budget));
+
+		UpdateBudgetRequest request = new UpdateBudgetRequest(new BigDecimal(amount), budget.getVersion() + 1);
+
+		assertThrows(ConflictException.class, () -> budgetService.updateBudget(USER_ID, BUDGET_ID, request));
+
+		assertEquals(INITIAL_AMOUNT, budget.getTotalAmount());
+
+		verify(budgetRepository, never()).saveAndFlush(any(Budget.class));
+	}
+
+	@Test
+	void shouldRejectConcurrentBudgetUpdate() {
+		mockExistingUser(USER_ID);
+
+		Budget budget = createTestBudget();
+
+		when(budgetRepository.findByIdAndUserId(BUDGET_ID, USER_ID)).thenReturn(Optional.of(budget));
+
+		when(budgetRepository.saveAndFlush(budget))
+				.thenThrow(new OptimisticLockingFailureException("Бюджет был изменен"));
+
+		UpdateBudgetRequest request = new UpdateBudgetRequest(UPDATED_AMOUNT, budget.getVersion());
+
+		assertThrows(ConflictException.class, () -> budgetService.updateBudget(USER_ID, BUDGET_ID, request));
 	}
 
 	// Проверка пользователя
@@ -444,13 +503,13 @@ class BudgetServiceTest {
 		verifyNoInteractions(budgetRepository);
 	}
 
-	/** Имитирует существование пользователя в базе данных. */
+	/*Имитирует существование пользователя в базе данных*/
 	private void mockExistingUser(Integer userId) {
 		when(jdbcTemplate.queryForObject(anyString(), eq(Boolean.class), eq(userId)))
 				.thenReturn(true);
 	}
 
-	/** Создаёт тестовую сущность бюджета. */
+	/*Создает тестовую сущность бюджета*/
 	private Budget createTestBudget() {
 		return new Budget(USER_ID, MONTH, INITIAL_AMOUNT);
 	}
