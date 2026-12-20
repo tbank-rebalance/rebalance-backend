@@ -35,11 +35,13 @@ class BankImportServiceTests {
 	private JdbcClient jdbcClient;
 
 	private int userId;
+	private int accountId;
 
 	/** Создаёт отдельного пользователя для каждого сценария. */
 	@BeforeEach
 	void createOwner() {
 		userId = createUser();
+		accountId = createAccount(userId);
 	}
 
 	/** Сохраняет новые операции, пропускает повторы и не перезаписывает исходную операцию. */
@@ -73,12 +75,13 @@ class BankImportServiceTests {
 	void scopesDuplicatesToUser() {
 		int otherUserId = createUser();
 		BankOperation operation = operation("shared-id", "10.00");
+		BankOperation otherOperation = operation("shared-id", "10.00", createAccount(otherUserId));
 
 		assertThat(importService.importOperations(userId, List.of(operation)))
 				.isEqualTo(new BankImportService.Result(1, 0));
-		assertThat(importService.importOperations(otherUserId, List.of(operation)))
+		assertThat(importService.importOperations(otherUserId, List.of(otherOperation)))
 				.isEqualTo(new BankImportService.Result(1, 0));
-		assertThat(importService.importOperations(otherUserId, List.of(operation)))
+		assertThat(importService.importOperations(otherUserId, List.of(otherOperation)))
 				.isEqualTo(new BankImportService.Result(0, 1));
 	}
 
@@ -112,6 +115,47 @@ class BankImportServiceTests {
 
 		assertThat(importService.importOperations(userId, List.of(operation("first", "10.00"))))
 				.isEqualTo(new BankImportService.Result(1, 0));
+	}
+
+	/** Проверяет обязательные счета и направление операций. */
+	@Test
+	void requiresAccountsMatchingOperationType() {
+		for (Type type : Type.values()) {
+			assertThatThrownBy(() -> new BankOperation(
+							"id",
+							BigDecimal.TEN,
+							type,
+							LocalDateTime.of(2026, 12, 1, 12, 0),
+							null,
+							null,
+							null,
+							null,
+							null))
+					.isInstanceOf(IllegalArgumentException.class);
+		}
+		assertThatThrownBy(() -> new BankOperation(
+						"id",
+						BigDecimal.TEN,
+						Type.TRANSFER,
+						LocalDateTime.of(2026, 12, 1, 12, 0),
+						accountId,
+						accountId,
+						null,
+						null,
+						null))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThat(new BankOperation(
+								"refund",
+								BigDecimal.TEN,
+								Type.REFUND,
+								LocalDateTime.of(2026, 12, 1, 12, 0),
+								null,
+								accountId,
+								null,
+								null,
+								null)
+						.destinationAccountId())
+				.isEqualTo(accountId);
 	}
 
 	/** Проверяет связь со счётом владельца и запрет записи со счётом другого пользователя. */
@@ -175,14 +219,18 @@ class BankImportServiceTests {
 				.single();
 	}
 
-	/** Создаёт операцию без привязки к счёту. */
-	private static BankOperation operation(String externalId, String amount) {
+	/** Создаёт операцию со счётом текущего пользователя. */
+	private BankOperation operation(String externalId, String amount) {
+		return operation(externalId, amount, accountId);
+	}
+
+	private static BankOperation operation(String externalId, String amount, int accountId) {
 		return new BankOperation(
 				externalId,
 				new BigDecimal(amount),
 				Type.PURCHASE,
 				LocalDateTime.of(2026, 12, 1, 12, 0),
-				null,
+				accountId,
 				null,
 				null,
 				null,
