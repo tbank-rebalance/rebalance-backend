@@ -174,6 +174,62 @@ class PseudobankImportTests {
 				.containsExactly("valid");
 	}
 
+	/** Полностью некорректная выписка не создаёт счета или операции. */
+	@Test
+	void rejectsStatementWithoutAnyValidOperation() throws Exception {
+		String invalid = """
+				[{"id":"bad","accountId":"acc-001","currency":"RUB","occurredAt":"2026-11-10T10:00:00+04:00","type":"PURCHASE"}]
+				""";
+		replies = Map.of(
+				"/accounts",
+				Reply.ok(ACCOUNTS),
+				"/accounts/acc-001/transactions?month=2026-11",
+				Reply.ok(invalid),
+				"/accounts/acc-002/transactions?month=2026-11",
+				Reply.ok("[]"));
+		mvc.perform(importRequest()).andExpect(status().isInternalServerError());
+		assertThat(jdbcClient
+						.sql("SELECT count(*) FROM transaction WHERE user_id = 201")
+						.query(Integer.class)
+						.single())
+				.isZero();
+		assertThat(jdbcClient
+						.sql("SELECT count(*) FROM bank_account WHERE user_id = 201")
+						.query(Integer.class)
+						.single())
+				.isZero();
+	}
+
+	/** Возврат и пополнение сохраняются со счётом зачисления. */
+	@Test
+	void importsRefundAndTopUpWithDestinationAccount() throws Exception {
+		String template = """
+				{"id":"%s","accountId":"acc-001","amount":"10.00","currency":"RUB","occurredAt":"2026-11-10T10:00:00+04:00","type":"%s"}
+				""";
+		replies = Map.of(
+				"/accounts",
+				Reply.ok(ACCOUNTS),
+				"/accounts/acc-001/transactions?month=2026-11",
+				Reply.ok("[" + template.formatted("refund", "REFUND") + "," + template.formatted("topup", "TOP_UP")
+						+ "]"),
+				"/accounts/acc-002/transactions?month=2026-11",
+				Reply.ok("[]"));
+		mvc.perform(importRequest())
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.importedCount").value(2));
+		var rows = jdbcClient.sql("""
+				SELECT tt.name AS type, a.external_account_id AS account, t.source_account_id
+				FROM transaction t JOIN transaction_type tt ON tt.id = t.transaction_type_id
+				JOIN bank_account a ON a.account_id = t.destination_account_id
+				WHERE t.user_id = 201 ORDER BY tt.name
+				""").query().listOfRows();
+		assertThat(rows).hasSize(2);
+		assertThat(rows).extracting(row -> row.get("type")).containsExactly("REFUND", "TOP_UP");
+		assertThat(rows)
+				.allSatisfy(row ->
+						assertThat(row).containsEntry("account", "acc-001").containsEntry("source_account_id", null));
+	}
+
 	/** Разные ID с одинаковыми датой и суммой обозначают разные операции. */
 	@Test
 	void keepsDistinctIdsWithIdenticalDetails() throws Exception {
