@@ -126,6 +126,10 @@ public record PseudobankStatement(
 		if (!value.isString()) {
 			throw new IllegalArgumentException("Ожидалась строка " + field);
 		}
-		return value.stringValue();
+		String text = value.stringValue();
+		if (text.indexOf('\0') >= 0) {
+			throw new IllegalArgumentException("Строковое поле содержит недопустимый символ");
+		}
+		return text;
 	}
 }

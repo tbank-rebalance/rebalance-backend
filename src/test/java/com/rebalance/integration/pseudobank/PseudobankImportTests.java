@@ -147,6 +147,33 @@ class PseudobankImportTests {
 		assertThat(output.getOut()).contains("неверные поля=1").doesNotContain("secret-personal-data", "tx-invalid");
 	}
 
+	/** Некорректное текстовое поле отклоняется отдельно от валидной строки. */
+	@Test
+	void rejectsNullCharactersWithoutDiscardingValidOperations() throws Exception {
+		String valid = """
+				{"id":"valid","accountId":"acc-001","amount":"1.00","currency":"RUB","occurredAt":"2026-11-10T10:00:00+04:00","type":"PURCHASE"}
+				""";
+		String invalid = """
+				{"id":"invalid","accountId":"acc-001","amount":"1.00","currency":"RUB","occurredAt":"2026-11-10T10:00:00+04:00","type":"PURCHASE","description":"bad\\u0000value"}
+				""";
+		replies = Map.of(
+				"/accounts",
+				Reply.ok(ACCOUNTS),
+				"/accounts/acc-001/transactions?month=2026-11",
+				Reply.ok("[" + valid + "," + invalid + "]"),
+				"/accounts/acc-002/transactions?month=2026-11",
+				Reply.ok("[]"));
+		mvc.perform(importRequest())
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.importedCount").value(1))
+				.andExpect(jsonPath("$.rejectedCount").value(1));
+		assertThat(jdbcClient
+						.sql("SELECT external_transaction_id FROM transaction WHERE user_id = 201")
+						.query(String.class)
+						.list())
+				.containsExactly("valid");
+	}
+
 	/** Разные ID с одинаковыми датой и суммой обозначают разные операции. */
 	@Test
 	void keepsDistinctIdsWithIdenticalDetails() throws Exception {

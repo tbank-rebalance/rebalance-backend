@@ -103,12 +103,20 @@ class PseudobankSecurityAndRollbackTests {
 	@Test
 	void rollsBackAccountsAndOperationsAfterWriteFailure() throws Exception {
 		failWrite = true;
-		mvc.perform(post("/transactions/import")
-						.param("month", "2026-11")
-						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token()))
-				.andExpect(status().isInternalServerError());
-		assertThat(count("transaction")).isZero();
-		assertThat(count("bank_account")).isZero();
+		jdbc.sql(
+						"ALTER TABLE transaction ADD CONSTRAINT test_reject_write CHECK (external_transaction_id <> 'z-invalid')")
+				.update();
+		try {
+			mvc.perform(post("/transactions/import")
+							.param("month", "2026-11")
+							.header(HttpHeaders.AUTHORIZATION, "Bearer " + token()))
+					.andExpect(status().isInternalServerError());
+			assertThat(count("transaction")).isZero();
+			assertThat(count("bank_account")).isZero();
+		} finally {
+			jdbc.sql("ALTER TABLE transaction DROP CONSTRAINT test_reject_write")
+					.update();
+		}
 	}
 
 	private String token() {
@@ -157,7 +165,7 @@ class PseudobankSecurityAndRollbackTests {
 				{"id":"a-valid","accountId":"acc","amount":"10.00","currency":"RUB","occurredAt":"2026-11-10T12:00:00+04:00","type":"PURCHASE"}
 				""";
 		String invalid = """
-				{"id":"z-invalid","accountId":"acc","amount":"10.00","currency":"RUB","occurredAt":"2026-11-10T12:00:00+04:00","type":"PURCHASE","description":"\\u0000"}
+				{"id":"z-invalid","accountId":"acc","amount":"10.00","currency":"RUB","occurredAt":"2026-11-10T12:00:00+04:00","type":"PURCHASE","description":"valid payload"}
 				""";
 		return failWrite ? "[" + valid + "," + invalid + "]" : "[" + valid + "]";
 	}
