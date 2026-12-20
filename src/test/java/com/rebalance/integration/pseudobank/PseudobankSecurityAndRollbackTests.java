@@ -42,6 +42,7 @@ import org.springframework.test.web.servlet.MockMvc;
 class PseudobankSecurityAndRollbackTests {
 
 	private static final HttpServer SERVER = startServer();
+	private static volatile boolean failWrite;
 
 	@Autowired
 	private MockMvc mvc;
@@ -68,6 +69,7 @@ class PseudobankSecurityAndRollbackTests {
 
 	@BeforeEach
 	void createUser() {
+		failWrite = false;
 		userId = jdbc.sql("INSERT INTO \"user\" (email, password_hash) VALUES (:email, 'unused') RETURNING user_id")
 				.param("email", UUID.randomUUID() + "@example.com")
 				.query(Integer.class)
@@ -95,6 +97,18 @@ class PseudobankSecurityAndRollbackTests {
 				.andExpect(jsonPath("$.importedCount").value(1));
 		assertThat(count("transaction")).isEqualTo(1);
 		assertThat(count("bank_account")).isEqualTo(1);
+	}
+
+	/** Ошибка второй операции откатывает вставленные ранее счёт и операцию. */
+	@Test
+	void rollsBackAccountsAndOperationsAfterWriteFailure() throws Exception {
+		failWrite = true;
+		mvc.perform(post("/transactions/import")
+						.param("month", "2026-11")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token()))
+				.andExpect(status().isInternalServerError());
+		assertThat(count("transaction")).isZero();
+		assertThat(count("bank_account")).isZero();
 	}
 
 	private String token() {
@@ -139,8 +153,12 @@ class PseudobankSecurityAndRollbackTests {
 	}
 
 	private static String statements() {
-		return """
-				[{"id":"a-valid","accountId":"acc","amount":"10.00","currency":"RUB","occurredAt":"2026-11-10T12:00:00+04:00","type":"PURCHASE"}]
+		String valid = """
+				{"id":"a-valid","accountId":"acc","amount":"10.00","currency":"RUB","occurredAt":"2026-11-10T12:00:00+04:00","type":"PURCHASE"}
 				""";
+		String invalid = """
+				{"id":"z-invalid","accountId":"acc","amount":"10.00","currency":"RUB","occurredAt":"2026-11-10T12:00:00+04:00","type":"PURCHASE","description":"\\u0000"}
+				""";
+		return failWrite ? "[" + valid + "," + invalid + "]" : "[" + valid + "]";
 	}
 }
