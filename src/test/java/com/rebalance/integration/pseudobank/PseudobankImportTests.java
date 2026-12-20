@@ -141,6 +141,25 @@ class PseudobankImportTests {
 				.andExpect(jsonPath("$.rejectedCount").value(1));
 	}
 
+	/** Разные ID с одинаковыми датой и суммой обозначают разные операции. */
+	@Test
+	void keepsDistinctIdsWithIdenticalDetails() throws Exception {
+		String template = """
+				{"id":"%s","accountId":"acc-001","amount":"1.00","currency":"RUB","occurredAt":"2026-11-10T10:00:00+04:00","type":"PURCHASE"}
+				""";
+		replies = Map.of(
+				"/accounts", Reply.ok(ACCOUNTS),
+				"/accounts/acc-001/transactions?month=2026-11",
+						Reply.ok("[" + template.formatted("one") + "," + template.formatted("two") + "]"),
+				"/accounts/acc-002/transactions?month=2026-11", Reply.ok("[]"));
+		mvc.perform(importRequest())
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.importedCount").value(2));
+		mvc.perform(importRequest())
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.skippedCount").value(2));
+	}
+
 	/** Проверяет границы месяца в зоне псевдобанка, включая начало месяца в предыдущий день UTC. */
 	@Test
 	void rejectsRowsOutsideBankMonth() throws Exception {
