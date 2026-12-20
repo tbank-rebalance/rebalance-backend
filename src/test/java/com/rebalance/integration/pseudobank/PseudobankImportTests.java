@@ -139,6 +139,33 @@ class PseudobankImportTests {
 				.andExpect(jsonPath("$.rejectedCount").value(1));
 	}
 
+	/** Проверяет границы месяца в зоне псевдобанка, включая начало месяца в предыдущий день UTC. */
+	@Test
+	void rejectsRowsOutsideBankMonth() throws Exception {
+		String template = """
+				{"id":"%s","accountId":"acc-001","amount":"1.00","currency":"RUB","occurredAt":"%s","type":"PURCHASE"}
+				""";
+		String rows = String.join(
+				",",
+				template.formatted("before", "2026-10-31T23:59:59+04:00"),
+				template.formatted("start", "2026-10-31T20:00:00Z"),
+				template.formatted("end", "2026-11-30T23:59:59+04:00"),
+				template.formatted("after", "2026-12-01T00:00:00+04:00"));
+		replies = Map.of(
+				"/accounts", Reply.ok(ACCOUNTS),
+				"/accounts/acc-001/transactions?month=2026-11", Reply.ok("[" + rows + "]"),
+				"/accounts/acc-002/transactions?month=2026-11", Reply.ok("[]"));
+		mvc.perform(importRequest())
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.importedCount").value(2))
+				.andExpect(jsonPath("$.rejectedCount").value(2));
+		assertThat(jdbcClient
+						.sql("SELECT external_transaction_id FROM transaction WHERE user_id = 201")
+						.query(String.class)
+						.list())
+				.containsExactlyInAnyOrder("start", "end");
+	}
+
 	/** Пустая выписка считается успешным импортом с нулём новых операций. */
 	@Test
 	void importsEmptyStatements() throws Exception {

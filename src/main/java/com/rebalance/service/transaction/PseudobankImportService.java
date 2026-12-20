@@ -5,11 +5,13 @@ import com.rebalance.integration.pseudobank.PseudobankClient;
 import com.rebalance.integration.pseudobank.PseudobankStatement;
 import com.rebalance.repository.transaction.PseudobankAccountRepository;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
@@ -22,13 +24,18 @@ public class PseudobankImportService {
 	private final PseudobankClient client;
 	private final PseudobankAccountRepository accounts;
 	private final PseudobankImportWriter writer;
+	private final ZoneId bankZone;
 
 	/** Подключает HTTP-клиент, привязки владельцев и сохранение импорта. */
 	public PseudobankImportService(
-			PseudobankClient client, PseudobankAccountRepository accounts, PseudobankImportWriter writer) {
+			PseudobankClient client,
+			PseudobankAccountRepository accounts,
+			PseudobankImportWriter writer,
+			@Value("${pseudobank.time-zone}") ZoneId bankZone) {
 		this.client = client;
 		this.accounts = accounts;
 		this.writer = writer;
+		this.bankZone = bankZone;
 	}
 
 	/** Импортирует данные по выбранному месяцу и отдельно подсчитывает некорректные записи. */
@@ -45,7 +52,7 @@ public class PseudobankImportService {
 		for (String accountId : currencies.keySet()) {
 			for (JsonNode row : client.transactions(accountId, month)) {
 				try {
-					statements.add(PseudobankStatement.from(row, accountId, currencies));
+					statements.add(PseudobankStatement.from(row, accountId, currencies, month, bankZone));
 				} catch (IllegalArgumentException | DateTimeParseException exception) {
 					rejected++;
 				}

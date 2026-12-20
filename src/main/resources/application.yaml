@@ -38,3 +38,4 @@ logging:
 
 pseudobank:
   base-url: ${PSEUDOBANK_BASE_URL:http://localhost:8081}
+  time-zone: ${PSEUDOBANK_TIME_ZONE:Europe/Saratov}

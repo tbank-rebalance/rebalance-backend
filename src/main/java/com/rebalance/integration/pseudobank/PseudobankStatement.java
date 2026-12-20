@@ -4,6 +4,8 @@ import com.rebalance.domain.transaction.BankOperation;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Currency;
 import java.util.Map;
@@ -27,7 +29,8 @@ public record PseudobankStatement(
 	private static final Pattern MCC = Pattern.compile("[0-9]{4}");
 
 	/** Проверяет выписку с учётом счёта запроса и состава счетов владельца. */
-	public static PseudobankStatement from(JsonNode row, String accountId, Map<String, String> accounts) {
+	public static PseudobankStatement from(
+			JsonNode row, String accountId, Map<String, String> accounts, YearMonth month, ZoneId bankZone) {
 		String id = externalId(text(row, "id"));
 		String currency = currency(text(row, "currency"));
 		if (!externalId(text(row, "accountId")).equals(accountId) || !currency.equals(accounts.get(accountId))) {
@@ -67,6 +70,12 @@ public record PseudobankStatement(
 			throw new IllegalArgumentException("Недопустимые данные продавца");
 		}
 		var date = OffsetDateTime.parse(text(row, "occurredAt"));
+		var instant = date.toInstant();
+		if (instant.isBefore(month.atDay(1).atStartOfDay(bankZone).toInstant())
+				|| !instant.isBefore(
+						month.plusMonths(1).atDay(1).atStartOfDay(bankZone).toInstant())) {
+			throw new IllegalArgumentException("Операция находится вне запрошенного периода");
+		}
 		return new PseudobankStatement(
 				id,
 				amount,
