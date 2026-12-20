@@ -74,7 +74,7 @@ public record PseudobankStatement(
 		if (instant.isBefore(month.atDay(1).atStartOfDay(bankZone).toInstant())
 				|| !instant.isBefore(
 						month.plusMonths(1).atDay(1).atStartOfDay(bankZone).toInstant())) {
-			throw new IllegalArgumentException("Операция находится вне запрошенного периода");
+			throw new OutsideStatementPeriodException();
 		}
 		return new PseudobankStatement(
 				id,
@@ -86,6 +86,13 @@ public record PseudobankStatement(
 				merchant,
 				mcc,
 				optionalText(row, "description"));
+	}
+
+	/** Признак операции за пределами запрошенной выписки. */
+	public static final class OutsideStatementPeriodException extends IllegalArgumentException {
+		public OutsideStatementPeriodException() {
+			super("Операция находится вне запрошенного периода");
+		}
 	}
 
 	/** Возвращает обязательное строковое поле банковского ответа. */

@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -20,6 +22,8 @@ import tools.jackson.databind.JsonNode;
 /** Получает и проверяет выписки счетов авторизованного пользователя. */
 @Service
 public class PseudobankImportService {
+
+	private static final Logger LOGGER = LoggerFactory.getLogger(PseudobankImportService.class);
 
 	private final PseudobankClient client;
 	private final PseudobankAccountRepository accounts;
@@ -49,14 +53,32 @@ public class PseudobankImportService {
 		Map<String, String> currencies = selectAccounts(ownerId, client.accounts());
 		List<PseudobankStatement> statements = new ArrayList<>();
 		int rejected = 0;
+		int outsidePeriod = 0;
+		int invalidDate = 0;
+		int invalidFields = 0;
 		for (String accountId : currencies.keySet()) {
 			for (JsonNode row : client.transactions(accountId, month)) {
 				try {
 					statements.add(PseudobankStatement.from(row, accountId, currencies, month, bankZone));
-				} catch (IllegalArgumentException | DateTimeParseException exception) {
+				} catch (PseudobankStatement.OutsideStatementPeriodException exception) {
 					rejected++;
+					outsidePeriod++;
+				} catch (DateTimeParseException exception) {
+					rejected++;
+					invalidDate++;
+				} catch (IllegalArgumentException exception) {
+					rejected++;
+					invalidFields++;
 				}
 			}
+		}
+		if (rejected != 0) {
+			LOGGER.warn(
+					"Отклонены строки псевдобанка: всего={}, вне периода={}, неверная дата={}, неверные поля={}",
+					rejected,
+					outsidePeriod,
+					invalidDate,
+					invalidFields);
 		}
 		if (statements.isEmpty() && rejected != 0) {
 			throw PseudobankClient.unreadableResponse();

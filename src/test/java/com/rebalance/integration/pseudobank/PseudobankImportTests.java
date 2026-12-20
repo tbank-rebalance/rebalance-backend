@@ -21,8 +21,11 @@ import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -37,6 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Проверяет HTTP-интеграцию с банком, сохранение и ошибки импорта. */
 @SpringBootTest
+@ExtendWith(OutputCaptureExtension.class)
 @AutoConfigureMockMvc(addFilters = false)
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration.class)
@@ -126,9 +130,9 @@ class PseudobankImportTests {
 
 	/** Пропускает невалидную запись в смешанной выписке. */
 	@Test
-	void importsValidOperationsFromMixedStatement() throws Exception {
+	void importsValidOperationsFromMixedStatement(CapturedOutput output) throws Exception {
 		String invalid = """
-				{"id":"tx-invalid","accountId":"acc-001","amount":42,"currency":"RUB","occurredAt":"2026-11-01T10:00:00+04:00","type":"PURCHASE"}
+				{"id":"tx-invalid","accountId":"acc-001","amount":42,"currency":"RUB","occurredAt":"2026-11-01T10:00:00+04:00","type":"PURCHASE","description":"secret-personal-data"}
 				""";
 		replies = Map.of(
 				"/accounts", Reply.ok(ACCOUNTS),
@@ -139,6 +143,7 @@ class PseudobankImportTests {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.importedCount").value(1))
 				.andExpect(jsonPath("$.rejectedCount").value(1));
+		assertThat(output.getOut()).contains("неверные поля=1").doesNotContain("secret-personal-data", "tx-invalid");
 	}
 
 	/** Разные ID с одинаковыми датой и суммой обозначают разные операции. */
