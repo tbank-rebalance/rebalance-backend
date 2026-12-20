@@ -36,6 +36,9 @@ logging:
   pattern:
     console: "%d{HH:mm:ss,UTC} %-5level %logger{24} - %msg%n"
 
+transactions:
+  time-zone: ${TRANSACTIONS_TIME_ZONE:${PSEUDOBANK_TIME_ZONE:Europe/Saratov}}
+
 pseudobank:
   base-url: ${PSEUDOBANK_BASE_URL:http://localhost:8081}
   time-zone: ${PSEUDOBANK_TIME_ZONE:Europe/Saratov}

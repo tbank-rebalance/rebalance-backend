@@ -1,6 +1,7 @@
 package com.rebalance.integration.pseudobank;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -190,6 +191,42 @@ class PseudobankImportTests {
 						.query(String.class)
 						.list())
 				.containsExactlyInAnyOrder("start", "end");
+	}
+
+	/** Выписка за месяц доступна фильтру в той же календарной зоне. */
+	@Test
+	void listsImportedBoundaryOperationsInBankMonth() throws Exception {
+		String template = """
+				{"id":"%s","accountId":"acc-001","amount":"1.00","currency":"RUB","occurredAt":"%s","type":"PURCHASE"}
+				""";
+		replies = Map.of(
+				"/accounts", Reply.ok(ACCOUNTS),
+				"/accounts/acc-001/transactions?month=2026-11",
+						Reply.ok("[" + template.formatted("start", "2026-10-31T20:00:00Z")
+								+ "," + template.formatted("end", "2026-11-30T19:59:59Z")
+								+ "]"),
+				"/accounts/acc-002/transactions?month=2026-11", Reply.ok("[]"));
+		mvc.perform(importRequest())
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.importedCount").value(2));
+		mvc.perform(get("/transactions")
+						.principal(() -> "201")
+						.param("from", "2026-11-01")
+						.param("to", "2026-11-30"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items.length()").value(2));
+		mvc.perform(get("/transactions")
+						.principal(() -> "201")
+						.param("from", "2026-11-01")
+						.param("to", "2026-11-01"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items.length()").value(1));
+		mvc.perform(get("/transactions")
+						.principal(() -> "201")
+						.param("from", "2026-10-31")
+						.param("to", "2026-10-31"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items").isEmpty());
 	}
 
 	/** Привязывает операции к бюджету выписки и позволяет назначить категорию владельца. */

@@ -7,6 +7,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,23 +19,36 @@ import org.springframework.stereotype.Repository;
 public class TransactionRepository {
 
 	private final JdbcClient jdbcClient;
-	private final ZoneId bankZone;
+	private final ZoneId operationsZone;
 
 	/** Создаёт репозиторий банковских операций. */
-	public TransactionRepository(JdbcClient jdbcClient, @Value("${pseudobank.time-zone}") ZoneId bankZone) {
+	public TransactionRepository(JdbcClient jdbcClient, @Value("${transactions.time-zone}") ZoneId operationsZone) {
 		this.jdbcClient = jdbcClient;
-		this.bankZone = bankZone;
+		this.operationsZone = operationsZone;
 	}
 
 	/** Возвращает ограниченную выборку операций владельца с учётом фильтров. */
 	public List<TransactionResponse> findTransactions(int userId, TransactionFilter filter, long offset, int limit) {
+		LocalDateTime fromUtc = filter.from() == null
+				? null
+				: filter.from()
+						.atStartOfDay(operationsZone)
+						.withZoneSameInstant(ZoneOffset.UTC)
+						.toLocalDateTime();
+		LocalDateTime toUtc = filter.to() == null
+				? null
+				: filter.to()
+						.plusDays(1)
+						.atStartOfDay(operationsZone)
+						.withZoneSameInstant(ZoneOffset.UTC)
+						.toLocalDateTime();
 		String sql = """
 				SELECT t.transaction_id, t.transaction_date, t.amount, tt.name AS type, t.category_id, t.description
 				FROM transaction t
 				JOIN transaction_type tt ON tt.id = t.transaction_type_id
 				WHERE t.user_id = :userId
-				AND (CAST(:from AS date) IS NULL OR t.transaction_date >= CAST(:from AS date))
-				AND (CAST(:to AS date) IS NULL OR t.transaction_date < CAST(:to AS date) + INTERVAL '1 day')
+				AND (CAST(:from AS timestamp) IS NULL OR t.transaction_date >= CAST(:from AS timestamp))
+				AND (CAST(:to AS timestamp) IS NULL OR t.transaction_date < CAST(:to AS timestamp))
 				AND (CAST(:categoryId AS integer) IS NULL OR t.category_id = :categoryId)
 				AND (CAST(:type AS text) IS NULL OR tt.name = :type)
 				ORDER BY t.transaction_date DESC, t.transaction_id DESC
@@ -43,8 +57,8 @@ public class TransactionRepository {
 		return jdbcClient
 				.sql(sql)
 				.param("userId", userId)
-				.param("from", filter.from())
-				.param("to", filter.to())
+				.param("from", fromUtc)
+				.param("to", toUtc)
 				.param("categoryId", filter.categoryId())
 				.param("type", filter.type() == null ? null : filter.type().name())
 				.param("offset", offset)
@@ -68,7 +82,7 @@ public class TransactionRepository {
 				AND b.budget_id = c.budget_id
 				AND (t.budget_id = b.budget_id OR (t.budget_id IS NULL
 					AND b.month = date_trunc('month',
-						(t.transaction_date AT TIME ZONE 'UTC') AT TIME ZONE :bankZone)::date))
+						(t.transaction_date AT TIME ZONE 'UTC') AT TIME ZONE :operationsZone)::date))
 				AND b.user_id = t.user_id
 				AND tt.id = t.transaction_type_id
 				RETURNING t.transaction_id, t.transaction_date, t.amount, tt.name AS type, t.category_id, t.description
@@ -76,7 +90,7 @@ public class TransactionRepository {
 				.param("transactionId", transactionId)
 				.param("userId", userId)
 				.param("categoryId", categoryId)
-				.param("bankZone", bankZone.getId())
+				.param("operationsZone", operationsZone.getId())
 				.query((row, rowNumber) -> mapTransaction(row))
 				.optional();
 	}
