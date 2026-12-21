@@ -65,10 +65,7 @@ public class TransactionController {
 			@RequestParam(defaultValue = "0") @Min(0) int page,
 			@RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
 		return transactionService.findTransactions(
-				CurrentUser.requireId(principal, () -> new ResponseStatusException(HttpStatus.UNAUTHORIZED)),
-				filter,
-				page,
-				size);
+				CurrentUser.requireId(principal, TransactionController::unauthorized), filter, page, size);
 	}
 
 	/** Возвращает операцию после смены категории. */
@@ -83,9 +80,7 @@ public class TransactionController {
 			@PathVariable @Positive int transactionId,
 			@Valid @RequestBody UpdateTransactionCategoryRequest request) {
 		return transactionService.updateCategory(
-				CurrentUser.requireId(principal, () -> new ResponseStatusException(HttpStatus.UNAUTHORIZED)),
-				transactionId,
-				request);
+				CurrentUser.requireId(principal, TransactionController::unauthorized), transactionId, request);
 	}
 
 	/** Возвращает результат импорта банковских операций. */
@@ -110,6 +105,10 @@ public class TransactionController {
 	public TransactionImportResponse importTransactions(
 			Principal principal, @RequestParam @DateTimeFormat(pattern = "uuuu-MM") YearMonth month) {
 		return transactionService.importTransactions(
-				CurrentUser.requireId(principal, () -> new ResponseStatusException(HttpStatus.UNAUTHORIZED)), month);
+				CurrentUser.requireId(principal, TransactionController::unauthorized), month);
+	}
+
+	private static ResponseStatusException unauthorized() {
+		return new ResponseStatusException(HttpStatus.UNAUTHORIZED);
 	}
 }
