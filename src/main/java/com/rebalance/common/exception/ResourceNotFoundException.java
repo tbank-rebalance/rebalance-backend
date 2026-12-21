@@ -5,4 +5,8 @@ public class ResourceNotFoundException extends RuntimeException {
 	public ResourceNotFoundException(String message) {
 		super(message);
 	}
+
+	public static ResourceNotFoundException goal() {
+		return new ResourceNotFoundException("Цель накоплений не найдена");
+	}
 }
