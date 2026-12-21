@@ -20,13 +20,14 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Сервис управления категориями расходов */
+/** Сервис управления категориями расходов. */
 @Service
 @Transactional
 public class CategoryService {
@@ -39,6 +40,7 @@ public class CategoryService {
 	private final JdbcTemplate jdbcTemplate;
 	private final Validator validator;
 
+	/** Создаёт сервис управления категориями. */
 	public CategoryService(CategoryRepository categoryRepository, JdbcTemplate jdbcTemplate, Validator validator) {
 
 		this.categoryRepository = categoryRepository;
@@ -46,14 +48,13 @@ public class CategoryService {
 		this.validator = validator;
 	}
 
-	/** Создает категорию расходов */
+	/** Создаёт категорию расходов. */
 	public CategoryResponse createCategory(Integer userId, Integer budgetId, CreateCategoryRequest request) {
 
 		BigDecimal budgetAmount = lockBudget(userId, budgetId);
 		validateRequest(request);
 
 		String name = request.name().strip();
-
 		LimitType type = LimitType.fromId(request.limitTypeId());
 
 		if (categoryRepository.existsByBudgetIdAndNameIgnoreCase(budgetId, name)) {
@@ -64,13 +65,11 @@ public class CategoryService {
 
 		// Перераспределение при создании процентной категории.
 		if (request.limits() != null) {
-
 			if (type != LimitType.PERCENT) {
 				throw badRequest("Перераспределение допускается только для процентных лимитов");
 			}
 
 			ensurePercentCategories(categories);
-
 			applyLimits(categories, type, request.limits());
 		}
 
@@ -89,20 +88,20 @@ public class CategoryService {
 				userId, saved, calculateAmounts(categories, budgetAmount).get(saved));
 	}
 
-	/** Возвращает все категории бюджета */
+	/** Возвращает все категории бюджета. */
 	public List<CategoryResponse> getCategories(Integer userId, Integer budgetId) {
 
-		BigDecimal budgetAmount = lockBudget(userId, budgetId);
+		BigDecimal budgetAmount = lockBudgetForRead(userId, budgetId);
 
 		List<Category> categories = categoryRepository.findAllByBudgetId(budgetId);
 
 		return toResponses(userId, categories, budgetAmount);
 	}
 
-	/** Возвращает конкретную категорию бюджета */
+	/** Возвращает конкретную категорию бюджета. */
 	public CategoryResponse getCategory(Integer userId, Integer budgetId, Integer categoryId) {
 
-		BigDecimal budgetAmount = lockBudget(userId, budgetId);
+		BigDecimal budgetAmount = lockBudgetForRead(userId, budgetId);
 
 		Category category = findCategory(budgetId, categoryId);
 
@@ -112,7 +111,7 @@ public class CategoryService {
 				userId, category, calculateAmounts(categories, budgetAmount).get(category));
 	}
 
-	/** Изменяет название и лимит категории */
+	/** Изменяет название и лимит категории. */
 	public CategoryResponse updateCategory(
 			Integer userId, Integer budgetId, Integer categoryId, UpdateCategoryRequest request) {
 
@@ -147,7 +146,7 @@ public class CategoryService {
 				userId, saved, calculateAmounts(categories, budgetAmount).get(saved));
 	}
 
-	/** Удаляет категорию */
+	/** Удаляет категорию. */
 	public void deleteCategory(Integer userId, Integer budgetId, Integer categoryId) {
 
 		BigDecimal budgetAmount = lockBudget(userId, budgetId);
@@ -163,7 +162,7 @@ public class CategoryService {
 		categoryRepository.delete(category);
 	}
 
-	/** Перераспределяет лимиты всех категорий бюджета */
+	/** Перераспределяет лимиты всех категорий бюджета. */
 	public List<CategoryResponse> updateLimits(Integer userId, Integer budgetId, UpdateCategoryLimitsRequest request) {
 
 		BigDecimal budgetAmount = lockBudget(userId, budgetId);
@@ -183,7 +182,7 @@ public class CategoryService {
 		return toResponses(userId, savedCategories, budgetAmount);
 	}
 
-	/** Удаляет процентную категорию с перераспределением лимитов */
+	/** Удаляет процентную категорию с перераспределением лимитов. */
 	public void deleteCategoryWithRedistribution(
 			Integer userId, Integer budgetId, Integer categoryId, UpdateCategoryLimitsRequest request) {
 
@@ -196,7 +195,6 @@ public class CategoryService {
 		LimitType type = LimitType.fromId(request.limitTypeId());
 
 		if (type != LimitType.PERCENT || category.getLimitTypeId() != LimitType.PERCENT.getId()) {
-
 			throw badRequest("Требуется процентный тип лимита");
 		}
 
@@ -228,8 +226,23 @@ public class CategoryService {
 		}
 	}
 
-	/** Проверяет принадлежность бюджета и блокирует его строку */
+	/** Блокирует бюджет перед изменением данных. */
 	private BigDecimal lockBudget(Integer userId, Integer budgetId) {
+
+		return loadBudgetAmount(userId, budgetId, true);
+	}
+
+	/** Блокирует бюджет в разделяемом режиме для чтения. */
+	private BigDecimal lockBudgetForRead(Integer userId, Integer budgetId) {
+
+		return loadBudgetAmount(userId, budgetId, false);
+	}
+
+	/**
+	 * Проверяет принадлежность бюджета пользователю,
+	 * получает его сумму и устанавливает необходимую блокировку.
+	 */
+	private BigDecimal loadBudgetAmount(Integer userId, Integer budgetId, boolean forUpdate) {
 
 		if (userId == null || userId <= 0) {
 			throw new UnauthorizedException();
@@ -239,13 +252,20 @@ public class CategoryService {
 			throw badRequest("Некорректный идентификатор бюджета");
 		}
 
-		List<BigDecimal> amounts =
-				jdbcTemplate.query("""
+		String sql = forUpdate ? """
 				SELECT total_amount
 				FROM budget
 				WHERE budget_id = ? AND user_id = ?
 				FOR UPDATE
-				""", (rs, rowNum) -> rs.getBigDecimal("total_amount"), budgetId, userId);
+				""" : """
+				SELECT total_amount
+				FROM budget
+				WHERE budget_id = ? AND user_id = ?
+				FOR SHARE
+				""";
+
+		List<BigDecimal> amounts =
+				jdbcTemplate.query(sql, (rs, rowNum) -> rs.getBigDecimal("total_amount"), budgetId, userId);
 
 		if (amounts.isEmpty()) {
 			throw new ResourceNotFoundException("Бюджет не найден");
@@ -254,7 +274,7 @@ public class CategoryService {
 		return amounts.getFirst();
 	}
 
-	/** Находит категорию внутри указанного бюджета */
+	/** Находит категорию внутри указанного бюджета. */
 	private Category findCategory(Integer budgetId, Integer categoryId) {
 
 		if (categoryId == null || categoryId <= 0) {
@@ -266,24 +286,22 @@ public class CategoryService {
 				.orElseThrow(() -> new ResourceNotFoundException("Категория не найдена"));
 	}
 
-	/** Проверяет входные данные */
+	/** Проверяет входные данные. */
 	private void validateRequest(Object request) {
-
 		if (request == null || !validator.validate(request).isEmpty()) {
 			throw badRequest("Некорректные данные категории");
 		}
 	}
 
-	/** Запрещает неявную смену денежного типа лимитов */
+	/** Запрещает неявную смену денежного типа лимитов. */
 	private void ensurePercentCategories(List<Category> categories) {
-
 		if (categories.stream().anyMatch(category -> category.getLimitTypeId() != LimitType.PERCENT.getId())) {
 
 			throw badRequest("Бюджет содержит денежные лимиты");
 		}
 	}
 
-	/** Устанавливает новые значения лимитов */
+	/** Устанавливает новые значения лимитов. */
 	private void applyLimits(List<Category> categories, LimitType type, Map<Integer, BigDecimal> limits) {
 
 		if (limits == null) {
@@ -301,7 +319,6 @@ public class CategoryService {
 		}
 
 		for (Category category : categories) {
-
 			BigDecimal value = limits.get(category.getId());
 
 			if (value == null || value.signum() < 0 || value.scale() > 2 || value.compareTo(MAX_AMOUNT) > 0) {
@@ -313,7 +330,7 @@ public class CategoryService {
 		}
 	}
 
-	/** Проверяет общую сумму и тип лимитов */
+	/** Проверяет общую сумму и тип лимитов. */
 	private void validateLimits(List<Category> categories, BigDecimal budgetAmount) {
 
 		if (categories.isEmpty()) {
@@ -325,7 +342,6 @@ public class CategoryService {
 		BigDecimal sum = BigDecimal.ZERO;
 
 		for (Category category : categories) {
-
 			if (category.getLimitTypeId() != type) {
 				throw badRequest("Нельзя смешивать типы лимитов");
 			}
@@ -349,7 +365,7 @@ public class CategoryService {
 		}
 	}
 
-	/** Рассчитывает денежные эквиваленты всех лимитов */
+	/** Рассчитывает денежные эквиваленты всех лимитов. */
 	private Map<Category, BigDecimal> calculateAmounts(List<Category> categories, BigDecimal budgetAmount) {
 
 		Map<Category, BigDecimal> amounts = new HashMap<>();
@@ -375,7 +391,6 @@ public class CategoryService {
 
 		// Сначала округляем точные значения вниз.
 		for (Category category : categories) {
-
 			BigDecimal exact = budgetAmount.multiply(category.getLimitValue()).movePointLeft(2);
 
 			BigDecimal rounded = exact.setScale(2, RoundingMode.DOWN);
@@ -388,7 +403,7 @@ public class CategoryService {
 			roundedTotal = roundedTotal.add(rounded);
 		}
 
-		// Определяем количество нераспределенных копеек.
+		// Определяем количество нераспределённых копеек.
 		int remaining = exactTotal
 				.setScale(2, RoundingMode.HALF_UP)
 				.subtract(roundedTotal)
@@ -403,7 +418,6 @@ public class CategoryService {
 				.toList();
 
 		for (int i = 0; i < remaining; i++) {
-
 			Category category = sorted.get(i);
 
 			amounts.put(category, amounts.get(category).add(ONE_KOPECK));
@@ -412,10 +426,16 @@ public class CategoryService {
 		return amounts;
 	}
 
-	/** Формирует ответ для одной категории */
+	/** Формирует ответ для одной категории с получением её расходов. */
 	private CategoryResponse toResponse(Integer userId, Category category, BigDecimal limitAmount) {
 
 		BigDecimal spentAmount = categoryRepository.sumSpent(userId, category.getBudgetId(), category.getId());
+
+		return toResponse(category, limitAmount, spentAmount);
+	}
+
+	/** Преобразует категорию и рассчитанные суммы в DTO ответа. */
+	private CategoryResponse toResponse(Category category, BigDecimal limitAmount, BigDecimal spentAmount) {
 
 		BigDecimal remainingAmount = limitAmount.subtract(spentAmount);
 
@@ -429,19 +449,32 @@ public class CategoryService {
 				remainingAmount);
 	}
 
-	/** Формирует ответы для всех категорий бюджета */
+	/** Формирует ответы для всех категорий бюджета. */
 	private List<CategoryResponse> toResponses(Integer userId, List<Category> categories, BigDecimal budgetAmount) {
+
+		if (categories.isEmpty()) {
+			return List.of();
+		}
+
+		Integer budgetId = categories.getFirst().getBudgetId();
 
 		Map<Category, BigDecimal> amounts = calculateAmounts(categories, budgetAmount);
 
+		Map<Integer, BigDecimal> spentByCategory = categoryRepository.findSpentByBudget(userId, budgetId).stream()
+				.collect(Collectors.toMap(
+						CategoryRepository.CategorySpent::getCategoryId,
+						CategoryRepository.CategorySpent::getSpentAmount));
+
 		return categories.stream()
-				.map(category -> toResponse(userId, category, amounts.get(category)))
+				.map(category -> toResponse(
+						category,
+						amounts.get(category),
+						spentByCategory.getOrDefault(category.getId(), BigDecimal.ZERO)))
 				.toList();
 	}
 
-	/** Формирует ошибку 400 */
+	/** Формирует ошибку 400. */
 	private ResponseStatusException badRequest(String message) {
-
 		return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
 	}
 }

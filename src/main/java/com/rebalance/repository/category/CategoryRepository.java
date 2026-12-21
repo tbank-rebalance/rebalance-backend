@@ -52,4 +52,31 @@ public interface CategoryRepository extends JpaRepository<Category, Integer> {
 			@Param("userId") Integer userId,
 			@Param("budgetId") Integer budgetId,
 			@Param("categoryId") Integer categoryId);
+
+	/** Возвращает фактические расходы по всем категориям бюджета. */
+	@Query(value = """
+			SELECT t.category_id AS "categoryId",
+				SUM(
+					CASE
+						WHEN tt.name = 'PURCHASE' THEN t.amount
+						WHEN tt.name = 'REFUND' THEN -t.amount
+						ELSE 0
+					END
+				) AS "spentAmount"
+			FROM transaction t
+			JOIN transaction_type tt
+				ON tt.id = t.transaction_type_id
+			WHERE t.user_id = :userId
+			AND t.budget_id = :budgetId
+			AND t.category_id IS NOT NULL
+			GROUP BY t.category_id
+			""", nativeQuery = true)
+	List<CategorySpent> findSpentByBudget(@Param("userId") Integer userId, @Param("budgetId") Integer budgetId);
+
+	/** Результат расчёта расходов категории. */
+	interface CategorySpent {
+		Integer getCategoryId();
+
+		BigDecimal getSpentAmount();
+	}
 }

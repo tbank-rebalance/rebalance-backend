@@ -6,10 +6,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.rebalance.TestcontainersConfiguration;
+import com.rebalance.dto.response.budget.CategoryResponse;
+import com.rebalance.repository.transaction.TransactionRepository;
 import com.rebalance.service.budget.CategoryService;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,6 +35,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Интеграционные тесты API категорий расходов */
@@ -49,6 +57,12 @@ class CategoryControllerTest {
 
 	@Autowired
 	private CategoryService categoryService;
+
+	@Autowired
+	private TransactionRepository transactionRepository;
+
+	@Autowired
+	private PlatformTransactionManager transactionManager;
 
 	private Integer userId;
 	private Integer otherUserId;
@@ -510,5 +524,143 @@ class CategoryControllerTest {
 		jdbcTemplate.update("DELETE FROM budget WHERE user_id = ?", id);
 
 		jdbcTemplate.update("DELETE FROM \"user\" WHERE user_id = ?", id);
+	}
+
+	/** Проверяет группировку расходов, учёт возвратов и пустых категорий. */
+	@Test
+	void calculatesExpensesForAllCategories() throws Exception {
+		int foodId = createCategory("Продукты", 2, "300.00");
+		int transportId = createCategory("Транспорт", 2, "300.00");
+		int entertainmentId = createCategory("Развлечения", 2, "300.00");
+
+		insertTransaction(foodId, "200.00", 1);
+		insertTransaction(foodId, "50.00", 2);
+		insertTransaction(transportId, "70.00", 1);
+
+		List<CategoryResponse> categories = categoryService.getCategories(userId, budgetId);
+
+		assertThat(categories).hasSize(3);
+
+		assertCategoryExpenses(categories, foodId, "150.00", "150.00");
+		assertCategoryExpenses(categories, transportId, "70.00", "230.00");
+		assertCategoryExpenses(categories, entertainmentId, "0.00", "300.00");
+	}
+
+	/** Проверяет согласованность расходов при конкурентном переназначении. */
+	@Test
+	void returnsConsistentExpensesDuringCategoryChange() throws Exception {
+		int firstCategoryId = createCategory("Продукты", 2, "500.00");
+		int secondCategoryId = createCategory("Транспорт", 2, "500.00");
+
+		int transactionId = insertTransaction(firstCategoryId, "200.00", 1);
+
+		CountDownLatch categoryChanged = new CountDownLatch(1);
+		CountDownLatch allowCommit = new CountDownLatch(1);
+
+		TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+
+		try (var executor = Executors.newFixedThreadPool(2)) {
+
+			var writer = executor.submit(() -> transactionTemplate.executeWithoutResult(status -> {
+
+				// Проверяем совместимость с разделяемой блокировкой,
+				// используемой при импорте и чтении бюджета.
+				jdbcTemplate.queryForObject("""
+								SELECT budget_id
+								FROM budget
+								WHERE budget_id = ?
+								FOR SHARE
+								""", Integer.class, budgetId);
+
+				assertThat(transactionRepository.updateCategory(userId, transactionId, secondCategoryId))
+						.isPresent();
+
+				categoryChanged.countDown();
+
+				await(allowCommit);
+			}));
+
+			try {
+				assertThat(categoryChanged.await(10, TimeUnit.SECONDS)).isTrue();
+
+				// Изменение выполнено, но ещё не зафиксировано.
+				var reader = executor.submit(() -> categoryService.getCategories(userId, budgetId));
+
+				List<CategoryResponse> beforeCommit = reader.get(10, TimeUnit.SECONDS);
+
+				assertCategoryExpenses(beforeCommit, firstCategoryId, "200.00", "300.00");
+
+				assertCategoryExpenses(beforeCommit, secondCategoryId, "0.00", "500.00");
+
+				assertThat(totalSpent(beforeCommit)).isEqualByComparingTo("200.00");
+
+			} finally {
+				// Разрешаем завершить транзакцию даже при падении проверки.
+				allowCommit.countDown();
+			}
+
+			writer.get(10, TimeUnit.SECONDS);
+
+			// После фиксации расход относится ко второй категории.
+			List<CategoryResponse> afterCommit = categoryService.getCategories(userId, budgetId);
+
+			assertCategoryExpenses(afterCommit, firstCategoryId, "0.00", "500.00");
+
+			assertCategoryExpenses(afterCommit, secondCategoryId, "200.00", "300.00");
+
+			assertThat(totalSpent(afterCommit)).isEqualByComparingTo("200.00");
+		}
+	}
+
+	/** Создаёт операцию для проверки фактических расходов. */
+	private int insertTransaction(int categoryId, String amount, int transactionTypeId) {
+
+		return jdbcTemplate.queryForObject(
+				"""
+				INSERT INTO transaction (
+					user_id,
+					budget_id,
+					category_id,
+					amount,
+					transaction_type_id,
+					source_id,
+					classification_method_id,
+					transaction_date
+				)
+				VALUES (?, ?, ?, ?, ?, 2, 2, '2026-12-15 12:00:00')
+				RETURNING transaction_id
+				""", Integer.class, userId, budgetId, categoryId, new BigDecimal(amount), transactionTypeId);
+	}
+
+	/** Проверяет расходы и остаток указанной категории. */
+	private void assertCategoryExpenses(
+			List<CategoryResponse> categories, int categoryId, String spent, String remaining) {
+
+		CategoryResponse category = categories.stream()
+				.filter(item -> item.categoryId().equals((long) categoryId))
+				.findFirst()
+				.orElseThrow();
+
+		assertThat(category.spentAmount()).isEqualByComparingTo(spent);
+
+		assertThat(category.remainingAmount()).isEqualByComparingTo(remaining);
+	}
+
+	/** Рассчитывает общую сумму расходов всех категорий. */
+	private BigDecimal totalSpent(List<CategoryResponse> categories) {
+		return categories.stream().map(CategoryResponse::spentAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+	}
+
+	/** Ожидает разрешения на продолжение выполнения транзакции. */
+	private void await(CountDownLatch latch) {
+		try {
+			if (!latch.await(20, TimeUnit.SECONDS)) {
+				throw new IllegalStateException("Не получен сигнал продолжения транзакции");
+			}
+		} catch (InterruptedException exception) {
+			Thread.currentThread().interrupt();
+
+			throw new IllegalStateException("Ожидание транзакции прервано", exception);
+		}
 	}
 }
