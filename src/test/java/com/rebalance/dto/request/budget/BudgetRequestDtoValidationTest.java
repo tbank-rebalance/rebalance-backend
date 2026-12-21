@@ -8,6 +8,7 @@ import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
 import java.math.BigDecimal;
 import java.time.YearMonth;
+import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -194,6 +195,61 @@ class BudgetRequestDtoValidationTest {
 	@Test
 	void updateCategory_withInvalidLimitType_isInvalid() {
 		UpdateCategoryRequest request = new UpdateCategoryRequest("Развлечения", 0, new BigDecimal("20.00"));
+
+		assertFalse(validator.validate(request).isEmpty());
+	}
+
+	@Test
+	void createCategory_withPercentRedistribution_isValid() {
+		CreateCategoryRequest request =
+				new CreateCategoryRequest("Продукты", 1, new BigDecimal("40.00"), Map.of(1, new BigDecimal("60.00")));
+
+		assertTrue(validator.validate(request).isEmpty());
+	}
+
+	@Test
+	void createCategory_withAmountRedistribution_isInvalid() {
+		CreateCategoryRequest request =
+				new CreateCategoryRequest("Продукты", 2, new BigDecimal("400.00"), Map.of(1, new BigDecimal("600.00")));
+
+		assertFalse(validator.validate(request).isEmpty());
+	}
+
+	@Test
+	void updateLimits_withValidData_isValid() {
+		UpdateCategoryLimitsRequest request = new UpdateCategoryLimitsRequest(
+				1,
+				Map.of(
+						1, new BigDecimal("60.00"),
+						2, new BigDecimal("40.00")));
+
+		assertTrue(validator.validate(request).isEmpty());
+	}
+
+	@Test
+	void updateLimits_withInvalidType_isInvalid() {
+		UpdateCategoryLimitsRequest request = new UpdateCategoryLimitsRequest(3, Map.of(1, new BigDecimal("100.00")));
+
+		assertFalse(validator.validate(request).isEmpty());
+	}
+
+	@Test
+	void updateLimits_withNegativeValue_isInvalid() {
+		UpdateCategoryLimitsRequest request = new UpdateCategoryLimitsRequest(1, Map.of(1, new BigDecimal("-10.00")));
+
+		assertFalse(validator.validate(request).isEmpty());
+	}
+
+	@Test
+	void updateLimits_withInvalidCategoryId_isInvalid() {
+		UpdateCategoryLimitsRequest request = new UpdateCategoryLimitsRequest(1, Map.of(0, new BigDecimal("100.00")));
+
+		assertFalse(validator.validate(request).isEmpty());
+	}
+
+	@Test
+	void updateLimits_withNullLimits_isInvalid() {
+		UpdateCategoryLimitsRequest request = new UpdateCategoryLimitsRequest(1, null);
 
 		assertFalse(validator.validate(request).isEmpty());
 	}
