@@ -53,7 +53,7 @@ public interface CategoryRepository extends JpaRepository<Category, Integer> {
 			@Param("budgetId") Integer budgetId,
 			@Param("categoryId") Integer categoryId);
 
-	/** Возвращает фактические расходы по всем категориям бюджета. */
+	/** Возвращает фактические расходы по категориям бюджета, включая группу без категории. */
 	@Query(value = """
 			SELECT t.category_id AS "categoryId",
 				SUM(
@@ -68,7 +68,6 @@ public interface CategoryRepository extends JpaRepository<Category, Integer> {
 				ON tt.id = t.transaction_type_id
 			WHERE t.user_id = :userId
 			AND t.budget_id = :budgetId
-			AND t.category_id IS NOT NULL
 			GROUP BY t.category_id
 			""", nativeQuery = true)
 	List<CategorySpent> findSpentByBudget(@Param("userId") Integer userId, @Param("budgetId") Integer budgetId);

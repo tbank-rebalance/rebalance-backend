@@ -99,21 +99,21 @@ class BudgetRequestDtoValidationTest {
 
 	@Test
 	void updateBudget_withValidData_isValid() {
-		UpdateBudgetRequest request = new UpdateBudgetRequest(new BigDecimal("60000.00"));
+		UpdateBudgetRequest request = new UpdateBudgetRequest(new BigDecimal("60000.00"), 0L);
 
 		assertTrue(validator.validate(request).isEmpty());
 	}
 
 	@Test
 	void updateBudget_withNegativeAmount_isInvalid() {
-		UpdateBudgetRequest request = new UpdateBudgetRequest(new BigDecimal("-100.00"));
+		UpdateBudgetRequest request = new UpdateBudgetRequest(new BigDecimal("-100.00"), 0L);
 
 		assertFalse(validator.validate(request).isEmpty());
 	}
 
 	@Test
 	void updateBudget_withNullAmount_isInvalid() {
-		UpdateBudgetRequest request = new UpdateBudgetRequest(null);
+		UpdateBudgetRequest request = new UpdateBudgetRequest(null, 0L);
 
 		assertFalse(validator.validate(request).isEmpty());
 	}

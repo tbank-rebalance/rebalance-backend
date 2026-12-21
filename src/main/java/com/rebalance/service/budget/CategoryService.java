@@ -20,7 +20,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -456,22 +455,38 @@ public class CategoryService {
 			return List.of();
 		}
 
-		Integer budgetId = categories.getFirst().getBudgetId();
+		return summarize(userId, categories.getFirst().getBudgetId(), categories, budgetAmount)
+				.categories();
+	}
 
+	/** Вызывается внутри транзакции после проверки владельца и блокировки бюджета. */
+	BudgetSummary summarizeBudget(Integer userId, Integer budgetId, BigDecimal budgetAmount) {
+		return summarize(userId, budgetId, categoryRepository.findAllByBudgetId(budgetId), budgetAmount);
+	}
+
+	/** Итог и суммы по категориям получаем из одного снимка операций. */
+	private BudgetSummary summarize(
+			Integer userId, Integer budgetId, List<Category> categories, BigDecimal budgetAmount) {
 		Map<Category, BigDecimal> amounts = calculateAmounts(categories, budgetAmount);
+		Map<Integer, BigDecimal> spentByCategory = new HashMap<>();
+		BigDecimal total = BigDecimal.ZERO;
+		for (var row : categoryRepository.findSpentByBudget(userId, budgetId)) {
+			total = total.add(row.getSpentAmount());
+			if (row.getCategoryId() != null) {
+				spentByCategory.put(row.getCategoryId(), row.getSpentAmount());
+			}
+		}
 
-		Map<Integer, BigDecimal> spentByCategory = categoryRepository.findSpentByBudget(userId, budgetId).stream()
-				.collect(Collectors.toMap(
-						CategoryRepository.CategorySpent::getCategoryId,
-						CategoryRepository.CategorySpent::getSpentAmount));
-
-		return categories.stream()
+		List<CategoryResponse> responses = categories.stream()
 				.map(category -> toResponse(
 						category,
 						amounts.get(category),
 						spentByCategory.getOrDefault(category.getId(), BigDecimal.ZERO)))
 				.toList();
+		return new BudgetSummary(total, responses);
 	}
+
+	record BudgetSummary(BigDecimal spentAmount, List<CategoryResponse> categories) {}
 
 	/** Формирует ошибку 400. */
 	private ResponseStatusException badRequest(String message) {
