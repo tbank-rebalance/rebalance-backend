@@ -17,10 +17,13 @@ import org.springframework.web.server.ResponseStatusException;
 public class TransactionService {
 
 	private final TransactionRepository transactionRepository;
+	private final PseudobankImportService pseudobankImportService;
 
 	/** Создаёт сервис транзакций. */
-	public TransactionService(TransactionRepository transactionRepository) {
+	public TransactionService(
+			TransactionRepository transactionRepository, PseudobankImportService pseudobankImportService) {
 		this.transactionRepository = transactionRepository;
+		this.pseudobankImportService = pseudobankImportService;
 	}
 
 	/** Возвращает страницу операций пользователя с учётом фильтров. */
@@ -42,6 +45,6 @@ public class TransactionService {
 
 	/** Запускает импорт банковских операций пользователя за выбранный месяц. */
 	public TransactionImportResponse importTransactions(int userId, YearMonth month) {
-		throw new BankImportUnavailableException();
+		return pseudobankImportService.importMonth(userId, month);
 	}
 }

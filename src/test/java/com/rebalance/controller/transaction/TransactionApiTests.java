@@ -6,7 +6,6 @@ import static org.hamcrest.Matchers.hasItems;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -16,7 +15,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
@@ -78,17 +76,16 @@ class TransactionApiTests {
 		assertThat(method).isEqualTo("MANUAL");
 	}
 
-	/** Проверяет, что доступ без пользователя закрыт, а импорт объявляет время повтора. */
+	/** Проверяет доступ к импорту, валидацию месяца и обязательность привязки к банку. */
 	@Test
-	void requiresPrincipalAndReturnsRetryAfterForUnavailableBank() throws Exception {
+	void requiresPrincipalMonthAndAccountLink() throws Exception {
 		mvc.perform(get("/transactions")).andExpect(status().isUnauthorized());
 		mvc.perform(post("/transactions/import").param("month", "2026-11")).andExpect(status().isUnauthorized());
 		mvc.perform(post("/transactions/import").principal(() -> "101")).andExpect(status().isBadRequest());
 		mvc.perform(post("/transactions/import").principal(() -> "101").param("month", "2026-13"))
 				.andExpect(status().isBadRequest());
 		mvc.perform(post("/transactions/import").principal(() -> "101").param("month", "2026-11"))
-				.andExpect(status().isServiceUnavailable())
-				.andExpect(header().string(HttpHeaders.RETRY_AFTER, "60"));
+				.andExpect(status().isNotFound());
 	}
 
 	/** Проверяет регистрацию трёх операций, параметров страницы и заголовка 503 в Swagger. */

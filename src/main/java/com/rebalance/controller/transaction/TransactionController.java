@@ -86,6 +86,7 @@ public class TransactionController {
 	@ApiResponse(responseCode = "200", description = "Импорт завершён")
 	@ApiResponse(responseCode = "400", description = "Месяц не указан или имеет неверный формат", content = @Content)
 	@ApiResponse(responseCode = "401", description = "Требуется авторизация", content = @Content)
+	@ApiResponse(responseCode = "404", description = "Привязка к псевдобанку отсутствует", content = @Content)
 	@ApiResponse(responseCode = "500", description = "Внутренняя ошибка при импорте", content = @Content)
 	@ApiResponse(
 			responseCode = "503",

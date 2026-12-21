@@ -36,6 +36,21 @@ public record BankOperation(
 		Objects.requireNonNull(amount, "amount");
 		Objects.requireNonNull(type, "type");
 		Objects.requireNonNull(date, "date");
+		if (!areAccountsValid(type, sourceAccountId, destinationAccountId)) {
+			throw new IllegalArgumentException("Счета операции не соответствуют её типу");
+		}
+	}
+
+	/** Проверяет соответствие счетов типу операции. */
+	private static boolean areAccountsValid(Type type, Integer sourceAccountId, Integer destinationAccountId) {
+		return switch (type) {
+			case PURCHASE -> sourceAccountId != null && destinationAccountId == null;
+			case REFUND, TOP_UP -> sourceAccountId == null && destinationAccountId != null;
+			case TRANSFER ->
+				sourceAccountId != null
+						&& destinationAccountId != null
+						&& !sourceAccountId.equals(destinationAccountId);
+		};
 	}
 
 	/** Проверяет, что внешний идентификатор задан и укладывается в ограничение БД. */

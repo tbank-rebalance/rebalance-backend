@@ -7,7 +7,7 @@ import java.time.LocalDate;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.format.annotation.DateTimeFormat.ISO;
 
-/** Необязательные фильтры списка операций. Обе даты включаются в период. */
+/** Необязательные фильтры списка операций. Обе даты включаются в настроенной зоне транзакций. */
 public record TransactionFilter(
 		@DateTimeFormat(iso = ISO.DATE) @Schema(description = "Начало периода включительно", example = "2026-11-01")
 		LocalDate from,

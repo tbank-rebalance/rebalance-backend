@@ -128,7 +128,7 @@ class TransactionControllerTests {
 	@Test
 	void returnsImportResultOrServiceError() throws Exception {
 		when(transactionService.importTransactions(1, YearMonth.of(2026, 11)))
-				.thenReturn(new TransactionImportResponse(3, 1))
+				.thenReturn(new TransactionImportResponse(3, 1, 0))
 				.thenThrow(new BankImportUnavailableException())
 				.thenThrow(new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR));
 		mvc.perform(post("/transactions/import").principal(() -> "1").param("month", "2026-11"))
