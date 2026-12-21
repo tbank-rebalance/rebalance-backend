@@ -50,21 +50,21 @@ public class GoalService {
 	/** Возвращает цель владельца или сообщает, что она не найдена. */
 	public GoalResponse get(int userId, int goalId) {
 		return GoalMapper.toResponse(
-				goals.find(userId, goalId).orElseThrow(GoalService::notFound), LocalDate.now(clock));
+				goals.find(userId, goalId).orElseThrow(ResourceNotFoundException::goal), LocalDate.now(clock));
 	}
 
 	/** Проверяет срок и обновляет цель владельца. */
 	public GoalResponse update(int userId, int goalId, SaveGoalRequest request) {
 		LocalDateTime now = LocalDateTime.now(clock);
 		validateDeadline(request.deadline(), now.toLocalDate());
-		Goal goal = goals.update(userId, goalId, request, now).orElseThrow(GoalService::notFound);
+		Goal goal = goals.update(userId, goalId, request, now).orElseThrow(ResourceNotFoundException::goal);
 		return GoalMapper.toResponse(goal, now.toLocalDate());
 	}
 
 	/** Зачисляет пополнение и сохраняет ключ повтора в одной транзакции. */
 	@Transactional
 	public GoalResponse contribute(int userId, int goalId, String key, BigDecimal amount) {
-		Goal goal = goals.lock(userId, goalId).orElseThrow(GoalService::notFound);
+		Goal goal = goals.lock(userId, goalId).orElseThrow(ResourceNotFoundException::goal);
 		LocalDateTime now = LocalDateTime.now(clock);
 		LocalDate today = now.toLocalDate();
 		if (!goals.insertContribution(goalId, key, amount)) {
@@ -85,7 +85,7 @@ public class GoalService {
 	/** Удаляет цель владельца. */
 	public void delete(int userId, int goalId) {
 		if (!goals.delete(userId, goalId)) {
-			throw notFound();
+			throw ResourceNotFoundException.goal();
 		}
 	}
 
@@ -101,10 +101,5 @@ public class GoalService {
 			return "COMPLETED";
 		}
 		return deadline.isAfter(today) ? "ACTIVE" : "EXPIRED";
-	}
-
-	/** Возвращает одинаковую ошибку для отсутствующей и чужой цели. */
-	private static ResourceNotFoundException notFound() {
-		return new ResourceNotFoundException("Цель накоплений не найдена");
 	}
 }
