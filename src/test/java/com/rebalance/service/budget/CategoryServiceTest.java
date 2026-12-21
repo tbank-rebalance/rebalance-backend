@@ -9,6 +9,7 @@ import com.rebalance.entity.category.LimitType;
 import com.rebalance.repository.category.CategoryRepository;
 import jakarta.validation.Validator;
 import java.math.BigDecimal;
+import java.time.ZoneId;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,7 +24,8 @@ class CategoryServiceTest {
 
 	private final Validator validator = mock(Validator.class);
 
-	private final CategoryService categoryService = new CategoryService(categoryRepository, jdbcTemplate, validator);
+	private final CategoryService categoryService =
+			new CategoryService(categoryRepository, jdbcTemplate, validator, ZoneId.of("Europe/Saratov"));
 
 	/** Проверяет получение расходов всех категорий одним запросом. */
 	@Test
@@ -49,7 +51,8 @@ class CategoryServiceTest {
 
 		when(spent.getSpentAmount()).thenReturn(new BigDecimal("50.00"));
 
-		when(categoryRepository.findSpentByBudget(userId, budgetId)).thenReturn(List.of(spent));
+		when(categoryRepository.findSpentByBudget(userId, budgetId, "Europe/Saratov"))
+				.thenReturn(List.of(spent));
 
 		var result = categoryService.getCategories(userId, budgetId);
 
@@ -59,7 +62,7 @@ class CategoryServiceTest {
 
 		assertThat(result.get(1).spentAmount()).isEqualByComparingTo("0.00");
 
-		verify(categoryRepository, times(1)).findSpentByBudget(userId, budgetId);
+		verify(categoryRepository, times(1)).findSpentByBudget(userId, budgetId, "Europe/Saratov");
 
 		verify(categoryRepository, never()).sumSpent(anyInt(), anyInt(), anyInt());
 	}

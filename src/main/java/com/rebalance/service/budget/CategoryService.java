@@ -13,6 +13,7 @@ import com.rebalance.repository.category.CategoryRepository;
 import jakarta.validation.Validator;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -20,6 +21,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -38,13 +40,19 @@ public class CategoryService {
 	private final CategoryRepository categoryRepository;
 	private final JdbcTemplate jdbcTemplate;
 	private final Validator validator;
+	private final ZoneId operationsZone;
 
 	/** Создаёт сервис управления категориями. */
-	public CategoryService(CategoryRepository categoryRepository, JdbcTemplate jdbcTemplate, Validator validator) {
+	public CategoryService(
+			CategoryRepository categoryRepository,
+			JdbcTemplate jdbcTemplate,
+			Validator validator,
+			@Value("${transactions.time-zone}") ZoneId operationsZone) {
 
 		this.categoryRepository = categoryRepository;
 		this.jdbcTemplate = jdbcTemplate;
 		this.validator = validator;
+		this.operationsZone = operationsZone;
 	}
 
 	/** Создаёт категорию расходов. */
@@ -470,7 +478,7 @@ public class CategoryService {
 		Map<Category, BigDecimal> amounts = calculateAmounts(categories, budgetAmount);
 		Map<Integer, BigDecimal> spentByCategory = new HashMap<>();
 		BigDecimal total = BigDecimal.ZERO;
-		for (var row : categoryRepository.findSpentByBudget(userId, budgetId)) {
+		for (var row : categoryRepository.findSpentByBudget(userId, budgetId, operationsZone.getId())) {
 			total = total.add(row.getSpentAmount());
 			if (row.getCategoryId() != null) {
 				spentByCategory.put(row.getCategoryId(), row.getSpentAmount());

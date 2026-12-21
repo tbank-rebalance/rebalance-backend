@@ -55,7 +55,7 @@ public interface CategoryRepository extends JpaRepository<Category, Integer> {
 
 	/** Возвращает фактические расходы по категориям бюджета, включая группу без категории. */
 	@Query(value = """
-			SELECT t.category_id AS "categoryId",
+			SELECT CASE WHEN t.budget_id IS NULL THEN NULL ELSE t.category_id END AS "categoryId",
 				SUM(
 					CASE
 						WHEN tt.name = 'PURCHASE' THEN t.amount
@@ -66,11 +66,19 @@ public interface CategoryRepository extends JpaRepository<Category, Integer> {
 			FROM transaction t
 			JOIN transaction_type tt
 				ON tt.id = t.transaction_type_id
+			JOIN budget b ON b.budget_id = :budgetId AND b.user_id = :userId
 			WHERE t.user_id = :userId
-			AND t.budget_id = :budgetId
-			GROUP BY t.category_id
+			AND (t.budget_id = b.budget_id OR (
+				t.budget_id IS NULL
+				AND t.transaction_date >= (CAST(b.month AS timestamp) AT TIME ZONE :operationsZone) AT TIME ZONE 'UTC'
+				AND t.transaction_date < ((b.month + INTERVAL '1 month') AT TIME ZONE :operationsZone) AT TIME ZONE 'UTC'
+			))
+			GROUP BY 1
 			""", nativeQuery = true)
-	List<CategorySpent> findSpentByBudget(@Param("userId") Integer userId, @Param("budgetId") Integer budgetId);
+	List<CategorySpent> findSpentByBudget(
+			@Param("userId") Integer userId,
+			@Param("budgetId") Integer budgetId,
+			@Param("operationsZone") String operationsZone);
 
 	/** Результат расчёта расходов категории. */
 	interface CategorySpent {
