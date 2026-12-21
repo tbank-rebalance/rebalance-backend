@@ -34,4 +34,9 @@ public record UpdateCategoryRequest(
 				|| limitTypeId != 1
 				|| limitValue.compareTo(new BigDecimal("100")) <= 0;
 	}
+
+	@AssertTrue(message = "Название категории содержит недопустимый символ")
+	public boolean isNameValid() {
+		return name == null || !name.contains("\u0000");
+	}
 }

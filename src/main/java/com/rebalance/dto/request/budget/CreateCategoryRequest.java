@@ -51,4 +51,10 @@ public record CreateCategoryRequest(
 	public boolean isRedistributionValid() {
 		return limits == null || (limitTypeId != null && limitTypeId == 1);
 	}
+
+	/** Проверяет отсутствие нулевого символа в названии категории */
+	@AssertTrue(message = "Название категории содержит недопустимый символ")
+	public boolean isNameValid() {
+		return name == null || !name.contains("\u0000");
+	}
 }
