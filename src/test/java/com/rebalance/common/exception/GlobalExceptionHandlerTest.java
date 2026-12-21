@@ -107,4 +107,14 @@ public class GlobalExceptionHandlerTest {
 				.andExpect(jsonPath("$.detail")
 						.value("Не удалось выполнить запрос к внешнему сервису. Повторите попытку позже"));
 	}
+
+	// Проверка возврата 400 при нарушении бизнес-правил
+	@Test
+	void shouldReturn400ForBadRequestException() throws Exception {
+		mvc.perform(get("/test-errors/bad-request"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.status").value(400))
+				.andExpect(jsonPath("$.title").value("Bad Request"))
+				.andExpect(jsonPath("$.detail").value("Некорректная сумма бюджета"));
+	}
 }

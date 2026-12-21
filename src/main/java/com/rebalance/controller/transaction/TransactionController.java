@@ -1,5 +1,6 @@
 package com.rebalance.controller.transaction;
 
+import com.rebalance.controller.CurrentUser;
 import com.rebalance.dto.request.transaction.TransactionFilter;
 import com.rebalance.dto.request.transaction.UpdateTransactionCategoryRequest;
 import com.rebalance.dto.response.transaction.TransactionImportResponse;
@@ -63,7 +64,8 @@ public class TransactionController {
 			@Valid @ModelAttribute @ParameterObject TransactionFilter filter,
 			@RequestParam(defaultValue = "0") @Min(0) int page,
 			@RequestParam(defaultValue = "20") @Min(1) @Max(100) int size) {
-		return transactionService.findTransactions(currentUserId(principal), filter, page, size);
+		return transactionService.findTransactions(
+				CurrentUser.requireId(principal, TransactionController::unauthorized), filter, page, size);
 	}
 
 	/** Возвращает операцию после смены категории. */
@@ -77,7 +79,8 @@ public class TransactionController {
 			Principal principal,
 			@PathVariable @Positive int transactionId,
 			@Valid @RequestBody UpdateTransactionCategoryRequest request) {
-		return transactionService.updateCategory(currentUserId(principal), transactionId, request);
+		return transactionService.updateCategory(
+				CurrentUser.requireId(principal, TransactionController::unauthorized), transactionId, request);
 	}
 
 	/** Возвращает результат импорта банковских операций. */
@@ -102,21 +105,11 @@ public class TransactionController {
 											example = BankImportUnavailableException.RETRY_AFTER_SECONDS)))
 	public TransactionImportResponse importTransactions(
 			Principal principal, @RequestParam @DateTimeFormat(pattern = "uuuu-MM") YearMonth month) {
-		return transactionService.importTransactions(currentUserId(principal), month);
+		return transactionService.importTransactions(
+				CurrentUser.requireId(principal, TransactionController::unauthorized), month);
 	}
 
-	/** Читает идентификатор пользователя из подтверждённой сервером аутентификации. */
-	private static int currentUserId(Principal principal) {
-		if (principal != null) {
-			try {
-				int userId = Integer.parseInt(principal.getName());
-				if (userId > 0) {
-					return userId;
-				}
-			} catch (NumberFormatException exception) {
-				throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-			}
-		}
-		throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+	private static ResponseStatusException unauthorized() {
+		return new ResponseStatusException(HttpStatus.UNAUTHORIZED);
 	}
 }
