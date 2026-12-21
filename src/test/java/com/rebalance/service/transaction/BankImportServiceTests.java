@@ -2,6 +2,7 @@ package com.rebalance.service.transaction;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import com.rebalance.TestcontainersConfiguration;
 import com.rebalance.domain.transaction.BankOperation;
@@ -12,6 +13,7 @@ import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -23,6 +25,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Проверяет фактическую уникальность и откат операций на PostgreSQL. */
 @SpringBootTest
@@ -38,6 +42,9 @@ class BankImportServiceTests {
 
 	@Autowired
 	private TransactionRepository transactionRepository;
+
+	@Autowired
+	private PlatformTransactionManager transactionManager;
 
 	private int userId;
 	private int accountId;
@@ -399,6 +406,95 @@ class BankImportServiceTests {
 				.containsEntry("method", "UNCLASSIFIED");
 
 		assertThat(countOperations()).isEqualTo(1);
+	}
+
+	/** Операция, импортированная до создания бюджета, может получить категорию позднее. */
+	@Test
+	void assignsCategoryAfterBudgetCreation() {
+		BankOperation operation = operationWithAccount(accountId);
+		var month = YearMonth.of(2026, 12);
+		assertThat(importService.importOperations(userId, List.of(operation), month))
+				.isEqualTo(new BankImportService.Result(1, 0));
+
+		int transactionId = jdbcClient
+				.sql("SELECT transaction_id FROM transaction WHERE user_id = :userId")
+				.param("userId", userId)
+				.query(Integer.class)
+				.single();
+
+		int budgetId = createBudget(userId);
+		int categoryId = createCategory(budgetId, "Продукты");
+		assertThat(transactionRepository.updateCategory(userId, transactionId, categoryId))
+				.isPresent();
+
+		assertThat(importService.importOperations(userId, List.of(operation), month))
+				.isEqualTo(new BankImportService.Result(0, 1));
+		assertThat(jdbcClient.sql("""
+				SELECT t.budget_id, t.category_id, cm.name AS method
+				FROM transaction t
+				JOIN classification_method cm ON cm.id = t.classification_method_id
+				WHERE t.transaction_id = :id
+				""").param("id", transactionId).query().singleRow())
+				.containsEntry("budget_id", budgetId)
+				.containsEntry("category_id", categoryId)
+				.containsEntry("method", "MANUAL");
+	}
+
+	/** Назначение категории должно дождаться удаления, защищенного блокировкой бюджета. */
+	@Test
+	void waitsForCategoryDeletionBeforeManualAssignment() throws Exception {
+		int budgetId = createBudget(userId);
+		int categoryId = createCategory(budgetId, "Продукты");
+		importService.importOperations(userId, List.of(operationWithAccount(accountId)), YearMonth.of(2026, 12));
+		int transactionId = jdbcClient
+				.sql("SELECT transaction_id FROM transaction WHERE user_id = :userId")
+				.param("userId", userId)
+				.query(Integer.class)
+				.single();
+
+		var tx = new TransactionTemplate(transactionManager);
+		var secondPid = new CompletableFuture<Integer>();
+
+		try (var executor = Executors.newSingleThreadExecutor()) {
+			var attempt = tx.execute(status -> {
+				// Та же блокировка, которую берет CategoryService из #14.
+				jdbcClient
+						.sql("SELECT budget_id FROM budget WHERE budget_id = :id FOR UPDATE")
+						.param("id", budgetId)
+						.query(Integer.class)
+						.single();
+				jdbcClient
+						.sql("DELETE FROM category WHERE category_id = :id")
+						.param("id", categoryId)
+						.update();
+
+				var future = executor.submit(() -> tx.execute(second -> {
+					jdbcClient.sql("SET LOCAL lock_timeout = '15s'").update();
+					secondPid.complete(jdbcClient
+							.sql("SELECT pg_backend_pid()")
+							.query(Integer.class)
+							.single());
+					return transactionRepository.updateCategory(userId, transactionId, categoryId);
+				}));
+				int pid = secondPid.orTimeout(5, TimeUnit.SECONDS).join();
+				await().atMost(8, TimeUnit.SECONDS)
+						.pollInSameThread()
+						.until(() -> jdbcClient
+								.sql("SELECT pg_backend_pid() = ANY(pg_blocking_pids(:pid))")
+								.param("pid", pid)
+								.query(Boolean.class)
+								.single());
+				return future;
+			});
+			assertThat(attempt.get(10, TimeUnit.SECONDS)).isEmpty();
+		}
+
+		assertThat(jdbcClient
+						.sql("SELECT category_id FROM transaction WHERE transaction_id = :id")
+						.param("id", transactionId)
+						.query()
+						.singleRow())
+				.containsEntry("category_id", null);
 	}
 
 	/** Создаёт бюджет пользователя на тестовый месяц. */

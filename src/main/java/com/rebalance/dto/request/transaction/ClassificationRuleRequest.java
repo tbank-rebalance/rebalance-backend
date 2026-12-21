@@ -14,12 +14,14 @@ public record ClassificationRuleRequest(
 		Integer categoryId,
 
 		@Size(max = 255, message = "Название торговой точки не должно превышать 255 символов")
+		@Pattern(regexp = "[^\\x00]*", message = "Название торговой точки содержит недопустимый символ")
 		String merchantPattern,
 
 		@Pattern(regexp = "^[0-9]{4}$", message = "MCC-код должен состоять из четырех цифр")
 		String mcc,
 
 		@Size(max = 255, message = "Ключевое слово не должно превышать 255 символов")
+		@Pattern(regexp = "[^\\x00]*", message = "Ключевое слово содержит недопустимый символ")
 		String keywordPattern,
 
 		@NotNull(message = "Приоритет обязателен") @PositiveOrZero(message = "Приоритет не может быть отрицательным")

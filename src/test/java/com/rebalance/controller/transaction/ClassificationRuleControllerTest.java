@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -219,6 +221,61 @@ class ClassificationRuleControllerTest {
 		}
 
 		assertThat(countRules(budgetId)).isZero();
+	}
+
+	/** Отклоняет нулевой символ даже при наличии другого корректного условия. */
+	@ParameterizedTest
+	@ValueSource(strings = {"merchantPattern", "keywordPattern"})
+	void rejectsNullCharacterWhenCreatingRule(String field) throws Exception {
+		sendJson(post(BASE_URL, budgetId), user, invalidTextRequest(field)).andExpect(status().isBadRequest());
+		assertThat(countRules(budgetId)).isZero();
+	}
+
+	/** Отклоняет изменение и сохраняет все прежние поля правила. */
+	@ParameterizedTest
+	@ValueSource(strings = {"merchantPattern", "keywordPattern"})
+	void rejectsNullCharacterWhenUpdatingRule(String field) throws Exception {
+		int ruleId = createRule();
+		var before = ruleRepository.findAllRules(user.getId(), budgetId);
+
+		sendJson(put(BASE_URL + "/{ruleId}", budgetId, ruleId), user, invalidTextRequest(field))
+				.andExpect(status().isBadRequest());
+
+		assertThat(ruleRepository.findAllRules(user.getId(), budgetId)).isEqualTo(before);
+	}
+
+	/** Формирует JSON, в котором нулевой символ передан в экранированном виде. */
+	private String invalidTextRequest(String field) {
+		return """
+				{
+					"categoryId": %d,
+					"mcc": "5411",
+					"%s": "bad\\u0000value",
+					"priority": 20,
+					"active": false
+				}
+				""".formatted(categoryId, field);
+	}
+
+	/** Проверяет максимальную длину обоих полей при создании и изменении. */
+	@ParameterizedTest
+	@ValueSource(strings = {"merchantPattern", "keywordPattern"})
+	void validatesTextLength(String field) throws Exception {
+		String template = """
+				{"categoryId":%d,"%s":"%s","priority":10,"active":true}
+				""";
+		String valid = template.formatted(categoryId, field, "а".repeat(255));
+		String invalid = template.formatted(categoryId, field, "а".repeat(256));
+
+		sendJson(post(BASE_URL, budgetId), user, invalid).andExpect(status().isBadRequest());
+		assertThat(countRules(budgetId)).isZero();
+
+		sendJson(post(BASE_URL, budgetId), user, valid).andExpect(status().isCreated());
+		int ruleId = findRuleId(budgetId);
+		var before = ruleRepository.findAllRules(user.getId(), budgetId);
+
+		sendJson(put(BASE_URL + "/{ruleId}", budgetId, ruleId), user, invalid).andExpect(status().isBadRequest());
+		assertThat(ruleRepository.findAllRules(user.getId(), budgetId)).isEqualTo(before);
 	}
 
 	/** Проверяет защиту правил чужого бюджета. */
