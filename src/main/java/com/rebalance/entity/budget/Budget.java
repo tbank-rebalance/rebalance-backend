@@ -13,8 +13,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.ZoneOffset;
 
-/*Месячный бюджет пользователя*/
+/** Месячный бюджет пользователя. */
 @Entity
 @Table(name = "budget")
 public class Budget {
@@ -44,61 +45,61 @@ public class Budget {
 
 	protected Budget() {}
 
-	/*Создаёт месячный бюджет пользователя*/
+	/** Создаёт месячный бюджет пользователя. */
 	public Budget(Integer userId, YearMonth month, BigDecimal totalAmount) {
 		this.userId = userId;
 		this.month = month.atDay(1);
 		this.totalAmount = totalAmount;
 	}
 
-	/*Устанавливает дату создания перед сохранением бюджета*/
+	/** Устанавливает дату создания перед сохранением бюджета. */
 	@PrePersist
 	private void onCreate() {
-		createdAt = LocalDateTime.now();
+		createdAt = LocalDateTime.now(ZoneOffset.UTC);
 	}
 
-	/*Устанавливает дату последнего изменения бюджета*/
+	/** Устанавливает дату последнего изменения бюджета. */
 	@PreUpdate
 	private void onUpdate() {
-		updatedAt = LocalDateTime.now();
+		updatedAt = LocalDateTime.now(ZoneOffset.UTC);
 	}
 
-	/*Возвращает идентификатор бюджета*/
+	/** Возвращает идентификатор бюджета. */
 	public Integer getId() {
 		return id;
 	}
 
-	/*Возвращает идентификатор владельца бюджета*/
+	/** Возвращает идентификатор владельца бюджета. */
 	public Integer getUserId() {
 		return userId;
 	}
 
-	/*Возвращает месяц бюджета*/
+	/** Возвращает месяц бюджета. */
 	public YearMonth getMonth() {
 		return YearMonth.from(month);
 	}
 
-	/*Возвращает общую сумму бюджета*/
+	/** Возвращает общую сумму бюджета. */
 	public BigDecimal getTotalAmount() {
 		return totalAmount;
 	}
 
-	/*Возвращает текущую версию бюджета*/
+	/** Возвращает текущую версию бюджета. */
 	public long getVersion() {
 		return version;
 	}
 
-	/*Возвращает дату создания бюджета*/
+	/** Возвращает дату создания бюджета. */
 	public LocalDateTime getCreatedAt() {
 		return createdAt;
 	}
 
-	/*Возвращает дату последнего изменения бюджета*/
+	/** Возвращает дату последнего изменения бюджета. */
 	public LocalDateTime getUpdatedAt() {
 		return updatedAt;
 	}
 
-	/*Изменяет общую сумму бюджета*/
+	/** Изменяет общую сумму бюджета. */
 	public void updateTotalAmount(BigDecimal totalAmount) {
 		this.totalAmount = totalAmount;
 	}

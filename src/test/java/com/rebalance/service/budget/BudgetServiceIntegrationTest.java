@@ -1,5 +1,6 @@
 package com.rebalance.service.budget;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -11,13 +12,16 @@ import com.rebalance.TestcontainersConfiguration;
 import com.rebalance.common.exception.ConflictException;
 import com.rebalance.common.exception.ResourceNotFoundException;
 import com.rebalance.dto.request.budget.CreateBudgetRequest;
+import com.rebalance.dto.request.budget.CreateCategoryRequest;
 import com.rebalance.dto.request.budget.UpdateBudgetRequest;
+import com.rebalance.dto.request.budget.UpdateCategoryRequest;
 import com.rebalance.dto.response.budget.BudgetResponse;
 import com.rebalance.entity.budget.Budget;
 import com.rebalance.repository.budget.BudgetRepository;
 import java.math.BigDecimal;
 import java.time.YearMonth;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -30,12 +34,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
-/*Интеграционные тесты управления месячными бюджетами*/
+/** Интеграционные тесты управления месячными бюджетами. */
 @SpringBootTest
 @ActiveProfiles("test")
 @Import(TestcontainersConfiguration.class)
@@ -46,6 +52,9 @@ class BudgetServiceIntegrationTest {
 
 	@Autowired
 	private BudgetService budgetService;
+
+	@Autowired
+	private CategoryService categoryService;
 
 	@Autowired
 	private BudgetRepository budgetRepository;
@@ -77,12 +86,12 @@ class BudgetServiceIntegrationTest {
 
 		BudgetResponse created = createBudget(userId);
 
-		assertNotNull(created.id());
+		assertNotNull(created.budgetId());
 		assertNotNull(created.createdAt());
 		assertNull(created.updatedAt());
 		assertEquals(0L, created.version());
 
-		Budget saved = budgetRepository.findById(created.id()).orElseThrow();
+		Budget saved = budgetRepository.findById(created.budgetId().intValue()).orElseThrow();
 
 		assertEquals(userId, saved.getUserId());
 		assertEquals(MONTH, saved.getMonth());
@@ -91,7 +100,9 @@ class BudgetServiceIntegrationTest {
 
 		assertTrue(budgetService.existsBudget(userId, MONTH));
 
-		assertEquals(created.id(), budgetService.getBudgetByMonth(userId, MONTH).id());
+		assertEquals(
+				created.budgetId().intValue(),
+				budgetService.getBudgetByMonth(userId, MONTH).budgetId().intValue());
 	}
 
 	@Test
@@ -119,7 +130,7 @@ class BudgetServiceIntegrationTest {
 		BudgetResponse first = createBudget(userId);
 		BudgetResponse second = createBudget(otherUserId);
 
-		assertFalse(first.id().equals(second.id()));
+		assertFalse(first.budgetId().equals(second.budgetId()));
 
 		assertEquals(MONTH, first.month());
 		assertEquals(MONTH, second.month());
@@ -132,12 +143,13 @@ class BudgetServiceIntegrationTest {
 	void shouldUpdateAndPersistBudgetAmount() {
 		BudgetResponse created = createBudget(userId);
 
-		BudgetResponse before = budgetService.getBudgetById(userId, created.id());
+		BudgetResponse before =
+				budgetService.getBudgetById(userId, created.budgetId().intValue());
 
 		BudgetResponse updated = budgetService.updateBudget(
-				userId, created.id(), new UpdateBudgetRequest(UPDATED_AMOUNT, created.version()));
+				userId, created.budgetId().intValue(), new UpdateBudgetRequest(UPDATED_AMOUNT, created.version()));
 
-		assertEquals(created.id(), updated.id());
+		assertEquals(created.budgetId(), updated.budgetId());
 		assertEquals(MONTH, updated.month());
 		assertEquals(UPDATED_AMOUNT, updated.totalAmount());
 		assertEquals(before.createdAt(), updated.createdAt());
@@ -145,7 +157,7 @@ class BudgetServiceIntegrationTest {
 
 		assertEquals(created.version() + 1, updated.version());
 
-		Budget saved = budgetRepository.findById(created.id()).orElseThrow();
+		Budget saved = budgetRepository.findById(created.budgetId().intValue()).orElseThrow();
 
 		assertEquals(UPDATED_AMOUNT, saved.getTotalAmount());
 		assertEquals(userId, saved.getUserId());
@@ -161,14 +173,14 @@ class BudgetServiceIntegrationTest {
 		assertEquals(new BigDecimal("0.00"), created.totalAmount());
 
 		BudgetResponse updated = budgetService.updateBudget(
-				userId, created.id(), new UpdateBudgetRequest(UPDATED_AMOUNT, created.version()));
+				userId, created.budgetId().intValue(), new UpdateBudgetRequest(UPDATED_AMOUNT, created.version()));
 
 		BudgetResponse zeroBudget = budgetService.updateBudget(
-				userId, updated.id(), new UpdateBudgetRequest(BigDecimal.ZERO, updated.version()));
+				userId, updated.budgetId().intValue(), new UpdateBudgetRequest(BigDecimal.ZERO, updated.version()));
 
 		assertEquals(new BigDecimal("0.00"), zeroBudget.totalAmount());
 
-		Budget saved = budgetRepository.findById(created.id()).orElseThrow();
+		Budget saved = budgetRepository.findById(created.budgetId().intValue()).orElseThrow();
 
 		assertEquals(new BigDecimal("0.00"), saved.getTotalAmount());
 		assertEquals(zeroBudget.version(), saved.getVersion());
@@ -178,7 +190,10 @@ class BudgetServiceIntegrationTest {
 	void shouldRejectAccessToAnotherUsersBudget() {
 		BudgetResponse created = createBudget(userId);
 
-		assertThrows(ResourceNotFoundException.class, () -> budgetService.getBudgetById(otherUserId, created.id()));
+		assertThrows(
+				ResourceNotFoundException.class,
+				() -> budgetService.getBudgetById(
+						otherUserId, created.budgetId().intValue()));
 
 		assertThrows(ResourceNotFoundException.class, () -> budgetService.getBudgetByMonth(otherUserId, MONTH));
 
@@ -192,9 +207,12 @@ class BudgetServiceIntegrationTest {
 		assertThrows(
 				ResourceNotFoundException.class,
 				() -> budgetService.updateBudget(
-						otherUserId, created.id(), new UpdateBudgetRequest(UPDATED_AMOUNT, created.version())));
+						otherUserId,
+						created.budgetId().intValue(),
+						new UpdateBudgetRequest(UPDATED_AMOUNT, created.version())));
 
-		BudgetResponse saved = budgetService.getBudgetById(userId, created.id());
+		BudgetResponse saved =
+				budgetService.getBudgetById(userId, created.budgetId().intValue());
 
 		assertEquals(INITIAL_AMOUNT, saved.totalAmount());
 		assertNull(saved.updatedAt());
@@ -206,14 +224,16 @@ class BudgetServiceIntegrationTest {
 		BudgetResponse created = createBudget(userId);
 
 		BudgetResponse updated = budgetService.updateBudget(
-				userId, created.id(), new UpdateBudgetRequest(UPDATED_AMOUNT, created.version()));
+				userId, created.budgetId().intValue(), new UpdateBudgetRequest(UPDATED_AMOUNT, created.version()));
 
 		assertThrows(
 				ConflictException.class,
 				() -> budgetService.updateBudget(
-						userId, created.id(), new UpdateBudgetRequest(new BigDecimal("90000.00"), created.version())));
+						userId,
+						created.budgetId().intValue(),
+						new UpdateBudgetRequest(new BigDecimal("90000.00"), created.version())));
 
-		Budget saved = budgetRepository.findById(created.id()).orElseThrow();
+		Budget saved = budgetRepository.findById(created.budgetId().intValue()).orElseThrow();
 
 		assertEquals(UPDATED_AMOUNT, saved.getTotalAmount());
 		assertEquals(updated.version(), saved.getVersion());
@@ -268,7 +288,8 @@ class BudgetServiceIntegrationTest {
 
 				assertTrue(firstUpdated ^ secondUpdated);
 
-				Budget saved = budgetRepository.findById(created.id()).orElseThrow();
+				Budget saved =
+						budgetRepository.findById(created.budgetId().intValue()).orElseThrow();
 
 				assertEquals(firstUpdated ? firstAmount : secondAmount, saved.getTotalAmount());
 
@@ -280,7 +301,51 @@ class BudgetServiceIntegrationTest {
 		}
 	}
 
-	/*Выполняет конкурентную попытку создания бюджета*/
+	/** Первая транзакция повышает лимит до 800. Вторая должна увидеть это после ожидания блокировки. */
+	@Test
+	void waitsForCategoryUpdateBeforeCheckingLimits() throws Exception {
+		var original = budgetService.createBudget(userId, new CreateBudgetRequest(MONTH, new BigDecimal("1000")));
+		int id = original.budgetId().intValue();
+		var category = categoryService.createCategory(
+				userId, id, new CreateCategoryRequest("Аренда", 2, new BigDecimal("500")));
+		var tx = new TransactionTemplate(transactionManager);
+		var secondPid = new CompletableFuture<Integer>();
+
+		try (var executor = Executors.newSingleThreadExecutor()) {
+			Future<ResponseStatusException> result = tx.execute(status -> {
+				categoryService.updateCategory(
+						userId,
+						id,
+						category.categoryId().intValue(),
+						new UpdateCategoryRequest("Аренда", 2, new BigDecimal("800")));
+
+				Future<ResponseStatusException> attempt = executor.submit(() -> assertThrows(
+						ResponseStatusException.class,
+						() -> tx.executeWithoutResult(second -> {
+							jdbcTemplate.execute("SET LOCAL lock_timeout = '15s'");
+							secondPid.complete(jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
+							budgetService.updateBudget(
+									userId, id, new UpdateBudgetRequest(new BigDecimal("600"), original.version()));
+						})));
+
+				int pid = secondPid.orTimeout(5, TimeUnit.SECONDS).join();
+				await().atMost(8, TimeUnit.SECONDS)
+						.pollInSameThread()
+						.until(() -> Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+								"SELECT pg_backend_pid() = ANY(pg_blocking_pids(?))", Boolean.class, pid)));
+				return attempt;
+			});
+			assertEquals(
+					HttpStatus.BAD_REQUEST, result.get(10, TimeUnit.SECONDS).getStatusCode());
+		}
+
+		BudgetResponse saved = budgetService.getBudgetById(userId, id);
+		assertEquals(new BigDecimal("1000.00"), saved.totalAmount());
+		assertEquals(original.version(), saved.version());
+		assertEquals(new BigDecimal("800.00"), saved.categories().getFirst().limitAmount());
+	}
+
+	/** Выполняет конкурентную попытку создания бюджета. */
 	private boolean tryCreateConcurrentBudget(CountDownLatch start) throws InterruptedException {
 
 		if (!start.await(10, TimeUnit.SECONDS)) {
@@ -295,7 +360,7 @@ class BudgetServiceIntegrationTest {
 		}
 	}
 
-	/*Выполняет конкурентную попытку изменения бюджета*/
+	/** Выполняет конкурентную попытку изменения бюджета. */
 	private boolean tryConcurrentUpdate(
 			BudgetResponse created, BigDecimal amount, CountDownLatch ready, CountDownLatch start) {
 
@@ -303,10 +368,6 @@ class BudgetServiceIntegrationTest {
 
 		try {
 			transaction.executeWithoutResult(status -> {
-				Budget budget = budgetRepository.findById(created.id()).orElseThrow();
-
-				assertEquals(created.version(), budget.getVersion());
-
 				ready.countDown();
 
 				try {
@@ -318,7 +379,8 @@ class BudgetServiceIntegrationTest {
 					throw new IllegalStateException(ex);
 				}
 
-				budgetService.updateBudget(userId, created.id(), new UpdateBudgetRequest(amount, created.version()));
+				budgetService.updateBudget(
+						userId, created.budgetId().intValue(), new UpdateBudgetRequest(amount, created.version()));
 			});
 
 			return true;
@@ -327,12 +389,12 @@ class BudgetServiceIntegrationTest {
 		}
 	}
 
-	/*Создает бюджет с тестовыми параметрами*/
+	/** Создает бюджет с тестовыми параметрами. */
 	private BudgetResponse createBudget(Integer ownerId) {
 		return budgetService.createBudget(ownerId, new CreateBudgetRequest(MONTH, INITIAL_AMOUNT));
 	}
 
-	/*Создает тестового пользователя в базе данных*/
+	/** Создает тестового пользователя в базе данных. */
 	private Integer createTestUser() {
 		return jdbcTemplate.queryForObject(
 				"""
@@ -342,7 +404,7 @@ class BudgetServiceIntegrationTest {
 				""", Integer.class, UUID.randomUUID() + "@test.example", "test-password-hash");
 	}
 
-	/*Удаляет тестового пользователя и связанные бюджеты*/
+	/** Удаляет тестового пользователя и связанные бюджеты. */
 	private void deleteTestUser(Integer ownerId) {
 		if (ownerId != null) {
 			jdbcTemplate.update("""
@@ -352,7 +414,7 @@ class BudgetServiceIntegrationTest {
 		}
 	}
 
-	/*Возвращает количество бюджетов пользователя*/
+	/** Возвращает количество бюджетов пользователя. */
 	private long countUserBudgets(Integer ownerId) {
 		Long count = jdbcTemplate.queryForObject("""
 				SELECT COUNT(*)

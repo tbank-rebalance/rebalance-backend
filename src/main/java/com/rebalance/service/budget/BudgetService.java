@@ -8,6 +8,7 @@ import com.rebalance.dto.request.budget.UpdateBudgetRequest;
 import com.rebalance.dto.response.budget.BudgetResponse;
 import com.rebalance.entity.budget.Budget;
 import com.rebalance.repository.budget.BudgetRepository;
+import com.rebalance.repository.user.UserRepository;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import java.time.YearMonth;
@@ -17,15 +18,13 @@ import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-/*Сервис управления месячными бюджетами пользователей
-Идентификатор пользователя должен передаваться из проверенного контекста аутентификации*/
+/** Управляет бюджетами. Идентификатор владельца поступает из проверенного контекста аутентификации. */
 @Service
-@Transactional(readOnly = true)
+@Transactional
 public class BudgetService {
 	private static final String BUDGET_UNIQUE_CONSTRAINT = "uq_budget_user_month";
 
@@ -37,17 +36,22 @@ public class BudgetService {
 
 	private final BudgetRepository budgetRepository;
 	private final Validator validator;
-	private final JdbcTemplate jdbcTemplate;
+	private final UserRepository userRepository;
+	private final CategoryService categoryService;
 
-	/*Создает сервис управления бюджетами*/
-	public BudgetService(BudgetRepository budgetRepository, Validator validator, JdbcTemplate jdbcTemplate) {
+	/** Создает сервис управления бюджетами. */
+	public BudgetService(
+			BudgetRepository budgetRepository,
+			Validator validator,
+			UserRepository userRepository,
+			CategoryService categoryService) {
 		this.budgetRepository = budgetRepository;
 		this.validator = validator;
-		this.jdbcTemplate = jdbcTemplate;
+		this.userRepository = userRepository;
+		this.categoryService = categoryService;
 	}
 
-	/*Создает месячный бюджет пользователя*/
-	@Transactional
+	/** Создает месячный бюджет пользователя. */
 	public BudgetResponse createBudget(Integer userId, CreateBudgetRequest request) {
 		validateUser(userId);
 		validateRequest(request);
@@ -59,18 +63,20 @@ public class BudgetService {
 
 		Budget budget =
 				new Budget(userId, request.month(), request.totalAmount().setScale(2));
+		Budget savedBudget;
 		try {
-			Budget savedBudget = budgetRepository.saveAndFlush(budget);
-			return BudgetResponse.from(savedBudget);
+			savedBudget = budgetRepository.saveAndFlush(budget);
 		} catch (DataIntegrityViolationException ex) {
 			if (isDuplicateBudgetViolation(ex)) {
 				throw new ConflictException(BUDGET_ALREADY_EXISTS);
 			}
 			throw ex;
 		}
+		return toResponse(savedBudget);
 	}
 
-	/*Проверяет существование бюджета на выбранный месяц*/
+	/** Проверяет существование бюджета на выбранный месяц. */
+	@Transactional(readOnly = true)
 	public boolean existsBudget(Integer userId, YearMonth month) {
 		validateUser(userId);
 		validateMonth(month);
@@ -78,82 +84,79 @@ public class BudgetService {
 		return budgetRepository.existsByUserIdAndMonth(userId, month.atDay(1));
 	}
 
-	/*Возвращает бюджет пользователя по идентификатору*/
+	/** Возвращает бюджет пользователя по идентификатору. */
 	public BudgetResponse getBudgetById(Integer userId, Integer budgetId) {
 		validateUser(userId);
 		validateBudgetId(budgetId);
-		return BudgetResponse.from(findOwnedBudget(userId, budgetId));
+		return toResponse(findOwnedBudget(userId, budgetId));
 	}
 
-	/*Возвращает бюджет пользователя на выбранный месяц*/
+	/** Возвращает бюджет пользователя на выбранный месяц. */
 	public BudgetResponse getBudgetByMonth(Integer userId, YearMonth month) {
 		validateUser(userId);
 		validateMonth(month);
 		Budget budget = budgetRepository
 				.findByUserIdAndMonth(userId, month.atDay(1))
 				.orElseThrow(() -> new ResourceNotFoundException(BUDGET_NOT_FOUND));
-		return BudgetResponse.from(budget);
+		return toResponse(budget);
 	}
 
-	/*Изменяет общую сумму бюджета пользователя*/
-	@Transactional
+	/** Изменяет общую сумму бюджета пользователя. */
 	public BudgetResponse updateBudget(Integer userId, Integer budgetId, UpdateBudgetRequest request) {
 		validateUser(userId);
 		validateBudgetId(budgetId);
-		Budget budget = findOwnedBudget(userId, budgetId);
+		Budget budget = budgetRepository
+				.findForUpdate(budgetId, userId)
+				.orElseThrow(() -> new ResourceNotFoundException(BUDGET_NOT_FOUND));
 		validateRequest(request);
 
 		if (budget.getVersion() != request.expectedVersion()) {
 			throw new ConflictException(BUDGET_VERSION_CONFLICT);
 		}
 
+		categoryService.validateBudgetAmount(budgetId, request.totalAmount());
 		if (budget.getTotalAmount().compareTo(request.totalAmount()) == 0) {
-			return BudgetResponse.from(budget);
+			return toResponse(budget);
 		}
 
 		budget.updateTotalAmount(request.totalAmount().setScale(2));
+		Budget updatedBudget;
 		try {
-			Budget updatedBudget = budgetRepository.saveAndFlush(budget);
-			return BudgetResponse.from(updatedBudget);
+			updatedBudget = budgetRepository.saveAndFlush(budget);
 		} catch (OptimisticLockingFailureException ex) {
 			throw new ConflictException(BUDGET_VERSION_CONFLICT);
 		}
+		return toResponse(updatedBudget);
 	}
 
-	/*Находит бюджет с учетом его принадлежности пользователю*/
+	/** Считает расходы и остаток, пока бюджет защищен транзакцией. */
+	private BudgetResponse toResponse(Budget budget) {
+		var summary = categoryService.summarizeBudget(budget.getUserId(), budget.getId(), budget.getTotalAmount());
+		return BudgetResponse.from(budget, summary.spentAmount(), summary.categories());
+	}
+
+	/** Находит бюджет с учетом его принадлежности пользователю. */
 	private Budget findOwnedBudget(Integer userId, Integer budgetId) {
 		return budgetRepository
 				.findByIdAndUserId(budgetId, userId)
 				.orElseThrow(() -> new ResourceNotFoundException(BUDGET_NOT_FOUND));
 	}
 
-	/*Проверяет существование пользователя*/
+	/** Проверяет существование пользователя. */
 	private void validateUser(Integer userId) {
-		if (userId == null || userId <= 0) {
-			throw new UnauthorizedException();
-		}
-
-		Boolean exists = jdbcTemplate.queryForObject("""
-				SELECT EXISTS (
-					SELECT 1
-					FROM "user"
-					WHERE user_id = ?
-				)
-				""", Boolean.class, userId);
-
-		if (!exists) {
+		if (userId == null || userId <= 0 || !userRepository.existsById(userId)) {
 			throw new UnauthorizedException();
 		}
 	}
 
-	/*Проверяет корректность идентификатора бюджета. */
+	/** Проверяет корректность идентификатора бюджета. */
 	private void validateBudgetId(Integer budgetId) {
 		if (budgetId == null || budgetId <= 0) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Некорректный идентификатор бюджета");
 		}
 	}
 
-	/*Проверяет обязательность и допустимый диапазон месяца*/
+	/** Проверяет обязательность и допустимый диапазон месяца. */
 	private void validateMonth(YearMonth month) {
 		if (month == null || month.getYear() < 1 || month.getYear() > 9999) {
 			throw new ResponseStatusException(
@@ -161,7 +164,7 @@ public class BudgetService {
 		}
 	}
 
-	/*Проверяет входные данные средствами Jakarta Bean Validation*/
+	/** Проверяет входные данные средствами Jakarta Bean Validation. */
 	private <T> void validateRequest(T request) {
 		if (request == null) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Данные запроса обязательны");
@@ -176,7 +179,7 @@ public class BudgetService {
 		}
 	}
 
-	/*Определяет нарушение ограничения уникальности бюджета*/
+	/** Определяет нарушение ограничения уникальности бюджета. */
 	private boolean isDuplicateBudgetViolation(Throwable exception) {
 		Throwable cause = exception;
 		while (cause != null) {

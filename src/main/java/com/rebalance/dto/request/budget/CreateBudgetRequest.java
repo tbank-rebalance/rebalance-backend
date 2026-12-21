@@ -1,19 +1,31 @@
 package com.rebalance.dto.request.budget;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.AssertTrue;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.PositiveOrZero;
 import java.math.BigDecimal;
 import java.time.YearMonth;
 
-/*Запрос на создание месячного бюджета пользователя*/
+/** Данные для создания бюджета */
 public record CreateBudgetRequest(
-		@NotNull(message = "Месяц бюджета обязателен") YearMonth month,
+		@NotNull(message = "Месяц обязателен")
+		@Schema(type = "string", example = "2026-12", description = "Месяц в формате YYYY-MM, год от 0001 до 9999")
+		YearMonth month,
 
 		@NotNull(message = "Общая сумма бюджета обязательна")
-		@PositiveOrZero(message = "Сумма бюджета не может быть отрицательной")
+		@DecimalMin(value = "0.00", message = "Общая сумма бюджета не может быть отрицательной")
 		@Digits(
 				integer = 10,
 				fraction = 2,
-				message = "Сумма бюджета должна содержать не более 10 целых и 2 дробных цифр")
-		BigDecimal totalAmount) {}
+				message = "Общая сумма должна содержать не более 10 цифр до запятой и 2 после")
+		BigDecimal totalAmount) {
+
+	@JsonIgnore
+	@AssertTrue(message = "Год должен быть от 0001 до 9999")
+	public boolean isMonthValid() {
+		return month == null || (month.getYear() >= 1 && month.getYear() <= 9999);
+	}
+}

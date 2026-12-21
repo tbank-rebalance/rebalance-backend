@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/*Тесты валидации запросов управления бюджетом*/
+/** Тесты валидации запросов управления бюджетом. */
 class BudgetRequestValidationTest {
 	private static final YearMonth MONTH = YearMonth.of(2026, 12);
 	private static ValidatorFactory validatorFactory;
