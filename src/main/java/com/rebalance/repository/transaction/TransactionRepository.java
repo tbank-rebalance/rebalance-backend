@@ -15,6 +15,7 @@ import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Читает и обновляет банковские операции с ограничением по владельцу. */
 @Repository
@@ -62,20 +63,14 @@ public class TransactionRepository {
 	}
 
 	/** Назначает категорию бюджета владельца за календарный месяц операции. */
+	@Transactional
 	public Optional<TransactionResponse> updateCategory(int userId, int transactionId, int categoryId) {
-		Optional<LocalDate> month = jdbcClient
-				.sql("""
-				SELECT b.month FROM category c JOIN budget b ON b.budget_id = c.budget_id
-				WHERE c.category_id = :categoryId AND b.user_id = :userId
-				""")
-				.param("categoryId", categoryId)
-				.param("userId", userId)
-				.query(LocalDate.class)
-				.optional();
+		Optional<LocalDate> month = lockCategoryBudgetMonth(userId, categoryId);
 		if (month.isEmpty()) {
 			return Optional.empty();
 		}
 		YearMonth period = YearMonth.from(month.get());
+
 		return jdbcClient
 				.sql("""
 				UPDATE transaction t
@@ -101,6 +96,22 @@ public class TransactionRepository {
 						"toUtc",
 						TransactionDates.startOfDayUtc(period.plusMonths(1).atDay(1), operationsZone))
 				.query((row, rowNumber) -> mapTransaction(row))
+				.optional();
+	}
+
+	/** Возвращает месяц бюджета и удерживает блокировку до завершения назначения категории. */
+	private Optional<LocalDate> lockCategoryBudgetMonth(int userId, int categoryId) {
+		return jdbcClient
+				.sql("""
+				SELECT b.month
+				FROM budget b
+				JOIN category c ON c.budget_id = b.budget_id
+				WHERE b.user_id = :userId AND c.category_id = :categoryId
+				FOR SHARE OF b
+				""")
+				.param("userId", userId)
+				.param("categoryId", categoryId)
+				.query(LocalDate.class)
 				.optional();
 	}
 
