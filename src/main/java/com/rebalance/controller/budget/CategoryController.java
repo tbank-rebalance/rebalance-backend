@@ -1,20 +1,8 @@
 package com.rebalance.controller.budget;
 
-import com.rebalance.common.exception.UnauthorizedException;
-import com.rebalance.dto.request.budget.CreateCategoryRequest;
-import com.rebalance.dto.request.budget.UpdateCategoryLimitsRequest;
-import com.rebalance.dto.request.budget.UpdateCategoryRequest;
-import com.rebalance.dto.response.budget.CategoryResponse;
-import com.rebalance.service.budget.CategoryService;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.responses.ApiResponse;
-import io.swagger.v3.oas.annotations.responses.ApiResponses;
-import io.swagger.v3.oas.annotations.security.SecurityRequirement;
-import io.swagger.v3.oas.annotations.tags.Tag;
-import jakarta.validation.Valid;
-import jakarta.validation.constraints.Positive;
 import java.security.Principal;
 import java.util.List;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,10 +14,25 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.rebalance.common.exception.UnauthorizedException;
+import com.rebalance.dto.request.budget.CreateCategoryRequest;
+import com.rebalance.dto.request.budget.UpdateCategoryLimitsRequest;
+import com.rebalance.dto.request.budget.UpdateCategoryRequest;
+import com.rebalance.dto.response.budget.CategoryResponse;
+import com.rebalance.service.budget.CategoryService;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Positive;
+
 @RestController
 @RequestMapping("/api/budgets/{budgetId}/categories")
 @SecurityRequirement(name = "bearerAuth")
-@Tag(name = "Categories", description = "Управление категориями расходов")
+@Tag(name = "Категории", description = "Управление категориями расходов")
 public class CategoryController {
 
 	private final CategoryService categoryService;
