@@ -51,9 +51,12 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /** Проверяет историю реальных изменений PostgreSQL и доступ к ней через JWT. */
 @SpringBootTest
@@ -67,6 +70,9 @@ class HistoryApiTests {
 
 	@Autowired
 	private MockMvc mvc;
+
+	@Autowired
+	private ObjectMapper json;
 
 	@Autowired
 	private UserRepository users;
@@ -166,24 +172,29 @@ class HistoryApiTests {
 		int foreignId = createBudget(other).budgetId().intValue();
 
 		// Произвольный userId в URL не заменяет владельца из JWT.
-		mvc.perform(get(URL).header(AUTHORIZATION, bearer(owner))
+		var firstPage = mvc.perform(get(URL).header(AUTHORIZATION, bearer(owner))
 						.param("userId", other.getId().toString())
 						.param("size", "1"))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.items.length()").value(1))
 				.andExpect(jsonPath("$.items[0].entityId").value(budgetId))
 				.andExpect(jsonPath("$.items[0].action").value("UPDATE"))
-				.andExpect(jsonPath("$.hasNext").value(true));
-		mvc.perform(get(URL).header(AUTHORIZATION, bearer(owner))
-						.param("size", "1")
-						.param("page", "1"))
+				.andExpect(jsonPath("$.hasNext").value(true))
+				.andReturn();
+		JsonNode cursor =
+				json.readTree(firstPage.getResponse().getContentAsString()).get("nextCursor");
+		var lastPage = mvc.perform(after(owner, cursor))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.items[0].entityId").value(budgetId))
 				.andExpect(jsonPath("$.items[0].action").value("CREATE"))
-				.andExpect(jsonPath("$.hasNext").value(false));
-		mvc.perform(get(URL).header(AUTHORIZATION, bearer(owner))
-						.param("size", "1")
-						.param("page", "2"))
+				.andExpect(jsonPath("$.hasNext").value(false))
+				.andExpect(jsonPath("$.nextCursor").doesNotExist())
+				.andReturn();
+		// Даже если клиент отправит позицию последней записи, возвращаем пустую страницу.
+		JsonNode last = json.readTree(lastPage.getResponse().getContentAsString())
+				.get("items")
+				.get(0);
+		mvc.perform(after(owner, last))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.items.length()").value(0))
 				.andExpect(jsonPath("$.message").value("На этой странице нет записей"));
@@ -192,12 +203,88 @@ class HistoryApiTests {
 				.andExpect(jsonPath("$.items.length()").value(1))
 				.andExpect(jsonPath("$.items[0].entityId").value(foreignId));
 
-		mvc.perform(get(URL).header(AUTHORIZATION, bearer(owner)).param("page", "-1"))
-				.andExpect(status().isBadRequest());
 		mvc.perform(get(URL).header(AUTHORIZATION, bearer(owner)).param("size", "0"))
 				.andExpect(status().isBadRequest());
 		mvc.perform(get(URL).header(AUTHORIZATION, bearer(owner)).param("size", "101"))
 				.andExpect(status().isBadRequest());
+	}
+
+	/** Новая запись не сдвигает следующую страницу; равные даты упорядочены по ID. */
+	@Test
+	void continuesFromCursorAfterNewEntryWithTiedTimestamps() throws Exception {
+		int budgetId = createBudget(owner).budgetId().intValue();
+		budgets.updateBudget(owner.getId(), budgetId, new UpdateBudgetRequest(amount("1100"), 0L));
+
+		LocalDateTime timestamp = LocalDateTime.of(2000, 1, 1, 0, 0, 0, 123456000);
+		jdbc.sql("""
+				UPDATE change_history SET created_at = :createdAt WHERE user_id = :userId
+				""")
+				.param("createdAt", timestamp)
+				.param("userId", owner.getId())
+				.update();
+		List<HistoryResponse> original = entries();
+		assertThat(original).hasSize(2);
+		assertThat(original.getFirst().historyId())
+				.isGreaterThan(original.getLast().historyId());
+
+		var firstPage = mvc.perform(
+						get(URL).header(AUTHORIZATION, bearer(owner)).param("size", "1"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items[0].historyId")
+						.value(original.getFirst().historyId()))
+				.andExpect(jsonPath("$.nextCursor.historyId")
+						.value(original.getFirst().historyId()))
+				.andExpect(jsonPath("$.hasNext").value(true))
+				.andReturn();
+		JsonNode cursor =
+				json.readTree(firstPage.getResponse().getContentAsString()).get("nextCursor");
+		assertThat(LocalDateTime.parse(cursor.get("createdAt").stringValue())).isEqualTo(timestamp);
+
+		// Эту запись OFFSET включил бы в смещение и вернул бы первую запись повторно.
+		budgets.updateBudget(owner.getId(), budgetId, new UpdateBudgetRequest(amount("1200"), 1L));
+		int newHistoryId = entries().getFirst().historyId();
+		assertThat(newHistoryId).isGreaterThan(original.getFirst().historyId());
+
+		mvc.perform(after(owner, cursor))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items.length()").value(1))
+				.andExpect(jsonPath("$.items[0].historyId")
+						.value(original.getLast().historyId()))
+				.andExpect(jsonPath("$.hasNext").value(false))
+				.andExpect(jsonPath("$.nextCursor").doesNotExist());
+
+		// При обновлении первой страницы новое изменение уже видно.
+		mvc.perform(get(URL).header(AUTHORIZATION, bearer(owner)).param("size", "1"))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.items[0].historyId").value(newHistoryId));
+	}
+
+	@Test
+	void rejectsIncompleteAndInvalidCursor() throws Exception {
+		mvc.perform(get(URL).header(AUTHORIZATION, bearer(owner)).param("beforeHistoryId", "1"))
+				.andExpect(status().isBadRequest());
+		mvc.perform(get(URL).header(AUTHORIZATION, bearer(owner)).param("beforeCreatedAt", "2026-12-01T00:00:00"))
+				.andExpect(status().isBadRequest());
+
+		for (String timestamp : List.of(
+				"not-a-date",
+				"2026-02-30T00:00:00",
+				"0000-01-01T00:00:00",
+				"+10000-01-01T00:00:00",
+				"2026-12-01T00:00:00+04:00",
+				"2026-12-01T00:00:00.123456789")) {
+			mvc.perform(get(URL).header(AUTHORIZATION, bearer(owner))
+							.param("beforeHistoryId", "1")
+							.param("beforeCreatedAt", timestamp))
+					.andExpect(status().isBadRequest());
+		}
+
+		for (String id : List.of("0", "-1", "invalid")) {
+			mvc.perform(get(URL).header(AUTHORIZATION, bearer(owner))
+							.param("beforeHistoryId", id)
+							.param("beforeCreatedAt", "2026-12-01T00:00:00"))
+					.andExpect(status().isBadRequest());
+		}
 	}
 
 	@Test
@@ -395,12 +482,20 @@ class HistoryApiTests {
 		try {
 			int budgetId = createBudget(removed).budgetId().intValue();
 			categories.createCategory(removed.getId(), budgetId, new CreateCategoryRequest("Резерв", 2, amount("100")));
-			assertThat(history.findHistory(removed.getId(), 0, 20).items()).hasSize(2);
+			assertThat(history.findHistory(removed.getId(), null, 20).items()).hasSize(2);
 		} finally {
 			users.deleteById(removed.getId());
 		}
 
-		assertThat(history.findHistory(removed.getId(), 0, 20).items()).isEmpty();
+		assertThat(history.findHistory(removed.getId(), null, 20).items()).isEmpty();
+	}
+
+	/** Передает возвращенный сервером курсор без изменения времени или ID. */
+	private MockHttpServletRequestBuilder after(User user, JsonNode cursor) {
+		return get(URL).header(AUTHORIZATION, bearer(user))
+				.param("size", "1")
+				.param("beforeCreatedAt", cursor.get("createdAt").stringValue())
+				.param("beforeHistoryId", String.valueOf(cursor.get("historyId").intValue()));
 	}
 
 	private BankImportService.Result importAfterStart(
@@ -439,7 +534,7 @@ class HistoryApiTests {
 	}
 
 	private List<HistoryResponse> entries() {
-		return history.findHistory(owner.getId(), 0, 100).items();
+		return history.findHistory(owner.getId(), null, 100).items();
 	}
 
 	private List<HistoryResponse> transactionEntries() {

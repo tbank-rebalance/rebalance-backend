@@ -6,6 +6,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.rebalance.dto.response.history.HistoryCursor;
 import com.rebalance.dto.response.history.HistoryResponse;
 import com.rebalance.repository.history.HistoryRepository;
 import java.time.LocalDateTime;
@@ -17,34 +18,52 @@ class HistoryServiceTest {
 	private final HistoryRepository repository = mock(HistoryRepository.class);
 	private final HistoryService service = new HistoryService(repository);
 
-	/** Для определения следующей страницы достаточно одной дополнительной строки. */
+	/** Курсор указывает на последнюю возвращенную запись, а не на дополнительную строку. */
 	@Test
-	void readsOneExtraRowWithoutCountingAllHistory() {
+	void readsOneExtraRowAndReturnsLastItemAsCursor() {
 		HistoryResponse first = entry(3);
 		HistoryResponse second = entry(2);
 		HistoryResponse extra = entry(1);
-		when(repository.findByUserId(42, 0L, 3)).thenReturn(List.of(first, second, extra));
+		when(repository.findByUserId(42, null, 3)).thenReturn(List.of(first, second, extra));
 
-		var page = service.findHistory(42, 0, 2);
+		var page = service.findHistory(42, null, 2);
 
 		assertThat(page.items()).containsExactly(first, second);
 		assertThat(page.hasNext()).isTrue();
+		assertThat(page.nextCursor()).isEqualTo(new HistoryCursor(second.createdAt(), second.historyId()));
 		assertThat(page.message()).isNull();
-		verify(repository).findByUserId(42, 0L, 3);
+		verify(repository).findByUserId(42, null, 3);
 		verifyNoMoreInteractions(repository);
 	}
 
-	/** Смещение вычисляется в long, в том числе для очень большого номера страницы. */
+	/** Конечная страница не содержит курсора для продолжения. */
 	@Test
-	void handlesLargeOffsetWithoutIntegerOverflow() {
-		when(repository.findByUserId(42, (long) Integer.MAX_VALUE * 100, 101)).thenReturn(List.of());
+	void returnsNoCursorOnLastPage() {
+		HistoryResponse last = entry(1);
+		var cursor = new HistoryCursor(last.createdAt(), 2);
+		when(repository.findByUserId(42, cursor, 3)).thenReturn(List.of(last));
 
-		var page = service.findHistory(42, Integer.MAX_VALUE, 100);
+		var page = service.findHistory(42, cursor, 2);
+
+		assertThat(page.items()).containsExactly(last);
+		assertThat(page.hasNext()).isFalse();
+		assertThat(page.nextCursor()).isNull();
+		assertThat(page.message()).isNull();
+		verify(repository).findByUserId(42, cursor, 3);
+		verifyNoMoreInteractions(repository);
+	}
+
+	@Test
+	void returnsMessageWhenCursorHasNoOlderEntries() {
+		var cursor = new HistoryCursor(entry(1).createdAt(), 1);
+		when(repository.findByUserId(42, cursor, 3)).thenReturn(List.of());
+
+		var page = service.findHistory(42, cursor, 2);
 
 		assertThat(page.items()).isEmpty();
 		assertThat(page.hasNext()).isFalse();
+		assertThat(page.nextCursor()).isNull();
 		assertThat(page.message()).isEqualTo("На этой странице нет записей");
-		verify(repository).findByUserId(42, (long) Integer.MAX_VALUE * 100, 101);
 	}
 
 	private static HistoryResponse entry(int id) {

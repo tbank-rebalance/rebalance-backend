@@ -1,5 +1,6 @@
 package com.rebalance.repository.history;
 
+import com.rebalance.dto.response.history.HistoryCursor;
 import com.rebalance.dto.response.history.HistoryResponse;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -22,21 +23,23 @@ public class HistoryRepository {
 		this.objectMapper = objectMapper;
 	}
 
-	/** Возвращает ограниченную выборку в порядке от новых записей к старым. */
-	public List<HistoryResponse> findByUserId(int userId, long offset, int limit) {
-		return jdbcClient
-				.sql("""
+	/** Возвращает записи владельца строго старше курсора в порядке убывания ключа. */
+	public List<HistoryResponse> findByUserId(int userId, HistoryCursor cursor, int limit) {
+		String sql = """
 				SELECT history_id, entity_type, entity_id, action, old_values, new_values, created_at
 				FROM change_history
 				WHERE user_id = :userId
+				""" + (cursor == null ? "" : """
+				AND (created_at, history_id) < (:createdAt, :historyId)
+				""") + """
 				ORDER BY created_at DESC, history_id DESC
-				LIMIT :limit OFFSET :offset
-				""")
-				.param("userId", userId)
-				.param("limit", limit)
-				.param("offset", offset)
-				.query((row, rowNumber) -> map(row))
-				.list();
+				LIMIT :limit
+				""";
+		var query = jdbcClient.sql(sql).param("userId", userId).param("limit", limit);
+		if (cursor != null) {
+			query = query.param("createdAt", cursor.createdAt()).param("historyId", cursor.historyId());
+		}
+		return query.query((row, rowNumber) -> map(row)).list();
 	}
 
 	private HistoryResponse map(ResultSet row) throws SQLException {
