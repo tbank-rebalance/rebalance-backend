@@ -1,5 +1,6 @@
 package com.rebalance.repository.transaction;
 
+import com.rebalance.domain.budget.BudgetContext;
 import com.rebalance.domain.transaction.TransactionDates;
 import com.rebalance.dto.request.transaction.TransactionFilter;
 import com.rebalance.dto.request.transaction.TransactionType;
@@ -64,12 +65,13 @@ public class TransactionRepository {
 
 	/** Назначает категорию бюджета владельца за календарный месяц операции. */
 	@Transactional
-	public Optional<TransactionResponse> updateCategory(int userId, int transactionId, int categoryId) {
-		Optional<LocalDate> month = lockCategoryBudgetMonth(userId, categoryId);
-		if (month.isEmpty()) {
+	public Optional<CategoryAssignment> updateCategory(int userId, int transactionId, int categoryId) {
+		Optional<BudgetContext> locked = lockCategoryBudget(userId, categoryId);
+		if (locked.isEmpty()) {
 			return Optional.empty();
 		}
-		YearMonth period = YearMonth.from(month.get());
+		BudgetContext budget = locked.get();
+		YearMonth period = budget.month();
 
 		return jdbcClient
 				.sql("""
@@ -82,6 +84,7 @@ public class TransactionRepository {
 				AND t.user_id = :userId
 				AND c.category_id = :categoryId
 				AND b.budget_id = c.budget_id
+				AND b.budget_id = :budgetId
 				AND t.transaction_date >= :fromUtc
 				AND t.transaction_date < :toUtc
 				AND b.user_id = t.user_id
@@ -91,32 +94,20 @@ public class TransactionRepository {
 				.param("transactionId", transactionId)
 				.param("userId", userId)
 				.param("categoryId", categoryId)
+				.param("budgetId", budget.budgetId())
 				.param("fromUtc", TransactionDates.startOfDayUtc(period.atDay(1), operationsZone))
 				.param(
 						"toUtc",
 						TransactionDates.startOfDayUtc(period.plusMonths(1).atDay(1), operationsZone))
-				.query((row, rowNumber) -> mapTransaction(row))
+				.query((row, rowNumber) -> new CategoryAssignment(mapTransaction(row), budget))
 				.optional();
 	}
 
-	/** Возвращает бюджет успешно обновленной операции в той же транзакции. */
-	public int findAssignedBudgetId(int userId, int transactionId) {
+	/** Возвращает данные бюджета и удерживает блокировку до завершения назначения категории. */
+	private Optional<BudgetContext> lockCategoryBudget(int userId, int categoryId) {
 		return jdbcClient
 				.sql("""
-				SELECT budget_id FROM transaction
-				WHERE user_id = :userId AND transaction_id = :transactionId
-				""")
-				.param("userId", userId)
-				.param("transactionId", transactionId)
-				.query(Integer.class)
-				.single();
-	}
-
-	/** Возвращает месяц бюджета и удерживает блокировку до завершения назначения категории. */
-	private Optional<LocalDate> lockCategoryBudgetMonth(int userId, int categoryId) {
-		return jdbcClient
-				.sql("""
-				SELECT b.month
+				SELECT b.budget_id, b.month, b.total_amount
 				FROM budget b
 				JOIN category c ON c.budget_id = b.budget_id
 				WHERE b.user_id = :userId AND c.category_id = :categoryId
@@ -124,9 +115,16 @@ public class TransactionRepository {
 				""")
 				.param("userId", userId)
 				.param("categoryId", categoryId)
-				.query(LocalDate.class)
+				.query((row, rowNumber) -> new BudgetContext(
+						userId,
+						row.getInt("budget_id"),
+						YearMonth.from(row.getObject("month", LocalDate.class)),
+						row.getBigDecimal("total_amount")))
 				.optional();
 	}
+
+	/** Результат назначения вместе с данными защищенного бюджета. */
+	public record CategoryAssignment(TransactionResponse transaction, BudgetContext budget) {}
 
 	/** Преобразует SQL-строку в представление банковской операции. */
 	private static TransactionResponse mapTransaction(ResultSet row) throws SQLException {

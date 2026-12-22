@@ -7,16 +7,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.rebalance.domain.budget.BudgetContext;
 import com.rebalance.entity.category.Category;
 import com.rebalance.entity.category.LimitType;
 import com.rebalance.repository.category.CategoryRepository;
-import com.rebalance.service.notification.NotificationService;
 import jakarta.validation.Validator;
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -32,10 +33,14 @@ class CategoryServiceTest {
 
 	private final Validator validator = mock(Validator.class);
 
-	private final NotificationService notifications = mock(NotificationService.class);
+	private final BudgetChangeService changes = mock(BudgetChangeService.class);
 
-	private final CategoryService categoryService =
-			new CategoryService(categoryRepository, jdbcTemplate, validator, notifications, ZoneId.of("+04:00"));
+	private final CategoryService categoryService = new CategoryService(
+			categoryRepository,
+			validator,
+			new BudgetAccessService(jdbcTemplate),
+			new BudgetExpenseService(categoryRepository, ZoneId.of("+04:00")),
+			changes);
 
 	/** Проверяет получение расходов всех категорий одним запросом. */
 	@Test
@@ -48,10 +53,11 @@ class CategoryServiceTest {
 
 		when(jdbcTemplate.query(
 						contains("FOR SHARE"),
-						org.mockito.ArgumentMatchers.<RowMapper<BigDecimal>>any(),
+						org.mockito.ArgumentMatchers.<RowMapper<BudgetContext>>any(),
 						eq(budgetId),
 						eq(userId)))
-				.thenReturn(List.of(new BigDecimal("1000.00")));
+				.thenReturn(List.of(
+						new BudgetContext(userId, budgetId, YearMonth.of(2026, 12), new BigDecimal("1000.00"))));
 
 		when(categoryRepository.findAllByBudgetId(budgetId)).thenReturn(List.of(first, second));
 
@@ -61,9 +67,6 @@ class CategoryServiceTest {
 
 		when(spent.getSpentAmount()).thenReturn(new BigDecimal("50.00"));
 
-		when(jdbcTemplate.queryForObject(
-						contains("SELECT month FROM budget"), eq(LocalDate.class), eq(budgetId), eq(userId)))
-				.thenReturn(LocalDate.of(2026, 12, 1));
 		LocalDateTime fromUtc = LocalDateTime.parse("2026-11-30T20:00:00");
 		LocalDateTime toUtc = LocalDateTime.parse("2026-12-31T20:00:00");
 		when(categoryRepository.findSpentByBudget(userId, budgetId, fromUtc, toUtc))
@@ -78,7 +81,14 @@ class CategoryServiceTest {
 		assertThat(result.get(1).spentAmount()).isEqualByComparingTo("0.00");
 
 		verify(categoryRepository, times(1)).findSpentByBudget(userId, budgetId, fromUtc, toUtc);
-		verifyNoInteractions(notifications);
+		verify(jdbcTemplate)
+				.query(
+						contains("FOR SHARE"),
+						org.mockito.ArgumentMatchers.<RowMapper<BudgetContext>>any(),
+						eq(budgetId),
+						eq(userId));
+		verifyNoMoreInteractions(jdbcTemplate);
+		verifyNoInteractions(changes);
 	}
 
 	/** Создаёт категорию для модульного теста. */

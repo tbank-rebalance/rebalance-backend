@@ -6,8 +6,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import com.rebalance.TestcontainersConfiguration;
+import com.rebalance.dto.request.budget.UpdateBudgetRequest;
 import com.rebalance.dto.response.budget.CategoryResponse;
 import com.rebalance.repository.transaction.TransactionRepository;
+import com.rebalance.service.budget.BudgetService;
 import com.rebalance.service.budget.CategoryService;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -58,6 +60,9 @@ class CategoryControllerTest {
 
 	@Autowired
 	private CategoryService categoryService;
+
+	@Autowired
+	private BudgetService budgetService;
 
 	@Autowired
 	private TransactionRepository transactionRepository;
@@ -422,7 +427,8 @@ class CategoryControllerTest {
 		createCategory("Продукты", 2, "500.00");
 		createCategory("Транспорт", 2, "300.00");
 
-		assertThatThrownBy(() -> categoryService.validateBudgetAmount(budgetId, new BigDecimal("600.00")))
+		assertThatThrownBy(() -> budgetService.updateBudget(
+						userId, budgetId, new UpdateBudgetRequest(new BigDecimal("600.00"), 0L)))
 				.isInstanceOf(ResponseStatusException.class);
 
 		BigDecimal budgetAmount = jdbcTemplate.queryForObject("""

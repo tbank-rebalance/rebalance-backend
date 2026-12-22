@@ -11,6 +11,8 @@ import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 /** Необязательный HTTP-адаптер к сервису доставки push. */
 @Component
@@ -40,16 +42,33 @@ public class WebhookPushSender implements NotificationPushSender {
 
 	@Override
 	public void send(int userId, NotificationResponse notification) {
-		var response = client.post()
-				.uri(url)
-				.headers(headers -> headers.setBearerAuth(token))
-				.contentType(MediaType.APPLICATION_JSON)
-				.body(new PushRequest(userId, notification.notificationId(), notification.message()))
-				.retrieve()
-				.toBodilessEntity();
-		if (!response.getStatusCode().is2xxSuccessful()) {
-			throw new IllegalStateException("Сервис доставки не принял уведомление");
+		try {
+			var response = client.post()
+					.uri(url)
+					.headers(headers -> headers.setBearerAuth(token))
+					.header("Idempotency-Key", "rebalance-notification-" + notification.notificationId())
+					.contentType(MediaType.APPLICATION_JSON)
+					.body(new PushRequest(userId, notification.notificationId(), notification.message()))
+					.retrieve()
+					.toBodilessEntity();
+			if (!response.getStatusCode().is2xxSuccessful()) {
+				throw new IllegalStateException("Сервис доставки не принял уведомление: HTTP "
+						+ response.getStatusCode().value());
+			}
+		} catch (RestClientResponseException exception) {
+			throw safeException(
+					"Сервис доставки вернул HTTP " + exception.getStatusCode().value(), exception);
+		} catch (RestClientException exception) {
+			throw safeException(
+					"Ошибка HTTP-клиента push: " + exception.getClass().getSimpleName(), exception);
 		}
+	}
+
+	/** Сохраняет стек, но исключает URL, ответ провайдера и возможные секреты из сообщения. */
+	private static RestClientException safeException(String message, RestClientException original) {
+		RestClientException exception = new RestClientException(message);
+		exception.setStackTrace(original.getStackTrace());
+		return exception;
 	}
 
 	/** Сервис доставки сопоставляет userId с зарегистрированными устройствами пользователя. */

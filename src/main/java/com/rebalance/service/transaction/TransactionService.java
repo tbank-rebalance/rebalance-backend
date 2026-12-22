@@ -6,7 +6,7 @@ import com.rebalance.dto.response.transaction.TransactionImportResponse;
 import com.rebalance.dto.response.transaction.TransactionPageResponse;
 import com.rebalance.dto.response.transaction.TransactionResponse;
 import com.rebalance.repository.transaction.TransactionRepository;
-import com.rebalance.service.budget.CategoryService;
+import com.rebalance.service.budget.BudgetChangeService;
 import java.time.YearMonth;
 import java.util.List;
 import org.springframework.http.HttpStatus;
@@ -20,16 +20,16 @@ public class TransactionService {
 
 	private final TransactionRepository transactionRepository;
 	private final PseudobankImportService pseudobankImportService;
-	private final CategoryService categoryService;
+	private final BudgetChangeService changes;
 
 	/** Создаёт сервис транзакций. */
 	public TransactionService(
 			TransactionRepository transactionRepository,
 			PseudobankImportService pseudobankImportService,
-			CategoryService categoryService) {
+			BudgetChangeService changes) {
 		this.transactionRepository = transactionRepository;
 		this.pseudobankImportService = pseudobankImportService;
-		this.categoryService = categoryService;
+		this.changes = changes;
 	}
 
 	/** Возвращает страницу операций пользователя с учётом фильтров. */
@@ -44,14 +44,13 @@ public class TransactionService {
 	/** Меняет категорию доступной пользователю операции. */
 	@Transactional
 	public TransactionResponse updateCategory(int userId, int transactionId, UpdateTransactionCategoryRequest request) {
-		TransactionResponse updated = transactionRepository
+		var updated = transactionRepository
 				.updateCategory(userId, transactionId, request.categoryId())
 				.orElseThrow(
 						() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Операция или категория не найдена"));
 		// Перенос возврата может увеличить расход прежней категории, поэтому проверяем весь бюджет.
-		int budgetId = transactionRepository.findAssignedBudgetId(userId, transactionId);
-		categoryService.checkNotifications(userId, budgetId);
-		return updated;
+		changes.afterChange(updated.budget());
+		return updated.transaction();
 	}
 
 	/** Запускает импорт банковских операций пользователя за выбранный месяц. */

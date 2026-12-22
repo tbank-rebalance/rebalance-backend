@@ -40,10 +40,15 @@ public class NotificationPushDelivery {
 				return;
 			}
 			sender.send(event.userId(), event.notification());
+		} catch (RuntimeException exception) {
+			LOGGER.warn("Не удалось отправить push для уведомления {}", notificationId, exception);
+			return;
+		}
+
+		try {
 			transaction.executeWithoutResult(status -> repository.markPushSent(event.userId(), notificationId));
 		} catch (RuntimeException exception) {
-			// Не раскрываем конфигурацию провайдера и не мешаем завершению исходной операции.
-			LOGGER.warn("Не удалось завершить отправку push для уведомления {}", notificationId);
+			LOGGER.warn("Push принят, но не удалось зафиксировать отправку уведомления {}", notificationId, exception);
 		}
 	}
 }
