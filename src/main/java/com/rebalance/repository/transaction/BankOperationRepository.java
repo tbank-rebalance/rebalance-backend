@@ -32,16 +32,15 @@ public class BankOperationRepository {
 				.single();
 	}
 
-	/** Находит и блокирует бюджет пользователя на выбранный месяц */
+	/** Находит и блокирует бюджет пользователя на календарный месяц операции. */
 	public Optional<Integer> findAndLockBudget(int userId, YearMonth month) {
 		return jdbcClient
 				.sql("""
-						SELECT budget_id
-						FROM budget
-						WHERE user_id = :userId
-						AND month = :month
-						FOR SHARE
-						""")
+				SELECT budget_id
+				FROM budget
+				WHERE user_id = :userId AND month = :month
+				FOR SHARE
+				""")
 				.param("userId", userId)
 				.param("month", month.atDay(1))
 				.query(Integer.class)
@@ -50,9 +49,7 @@ public class BankOperationRepository {
 
 	/** Возвращает число добавленных строк. Повторный внешний ID даёт ноль. */
 	public int insertIfAbsent(int userId, BankOperation operation, Integer budgetId, Integer categoryId) {
-
 		String classificationMethod = categoryId == null ? "UNCLASSIFIED" : "AUTO";
-
 		return jdbcClient
 				.sql("""
 				INSERT INTO transaction (

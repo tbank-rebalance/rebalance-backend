@@ -10,7 +10,6 @@ import com.rebalance.domain.transaction.BankOperation.Type;
 import com.rebalance.repository.transaction.TransactionRepository;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import java.time.YearMonth;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -283,7 +282,7 @@ class BankImportServiceTests {
 
 		BankOperation operation = operationWithAccount(accountId);
 
-		assertThat(importService.importOperations(userId, List.of(operation), YearMonth.of(2026, 12)))
+		assertThat(importService.importOperations(userId, List.of(operation)))
 				.isEqualTo(new BankImportService.Result(1, 0));
 
 		var saved = jdbcClient.sql("""
@@ -308,7 +307,7 @@ class BankImportServiceTests {
 				.isPresent();
 
 		// Повторно импортируем ту же операцию
-		assertThat(importService.importOperations(userId, List.of(operation), YearMonth.of(2026, 12)))
+		assertThat(importService.importOperations(userId, List.of(operation)))
 				.isEqualTo(new BankImportService.Result(0, 1));
 
 		var updated = jdbcClient
@@ -347,7 +346,7 @@ class BankImportServiceTests {
 
 		BankOperation operation = operationWithAccount(accountId);
 
-		assertThat(importService.importOperations(userId, List.of(operation), YearMonth.of(2026, 12)))
+		assertThat(importService.importOperations(userId, List.of(operation)))
 				.isEqualTo(new BankImportService.Result(1, 0));
 
 		var saved = jdbcClient.sql("""
@@ -389,7 +388,7 @@ class BankImportServiceTests {
 
 		BankOperation operation = operationWithAccount(accountId);
 
-		assertThat(importService.importOperations(userId, List.of(operation), YearMonth.of(2026, 12)))
+		assertThat(importService.importOperations(userId, List.of(operation)))
 				.isEqualTo(new BankImportService.Result(1, 0));
 
 		var saved = jdbcClient.sql("""
@@ -412,8 +411,7 @@ class BankImportServiceTests {
 	@Test
 	void assignsCategoryAfterBudgetCreation() {
 		BankOperation operation = operationWithAccount(accountId);
-		var month = YearMonth.of(2026, 12);
-		assertThat(importService.importOperations(userId, List.of(operation), month))
+		assertThat(importService.importOperations(userId, List.of(operation)))
 				.isEqualTo(new BankImportService.Result(1, 0));
 
 		int transactionId = jdbcClient
@@ -427,7 +425,7 @@ class BankImportServiceTests {
 		assertThat(transactionRepository.updateCategory(userId, transactionId, categoryId))
 				.isPresent();
 
-		assertThat(importService.importOperations(userId, List.of(operation), month))
+		assertThat(importService.importOperations(userId, List.of(operation)))
 				.isEqualTo(new BankImportService.Result(0, 1));
 		assertThat(jdbcClient.sql("""
 				SELECT t.budget_id, t.category_id, cm.name AS method
@@ -445,7 +443,7 @@ class BankImportServiceTests {
 	void waitsForCategoryDeletionBeforeManualAssignment() throws Exception {
 		int budgetId = createBudget(userId);
 		int categoryId = createCategory(budgetId, "Продукты");
-		importService.importOperations(userId, List.of(operationWithAccount(accountId)), YearMonth.of(2026, 12));
+		importService.importOperations(userId, List.of(operationWithAccount(accountId)));
 		int transactionId = jdbcClient
 				.sql("SELECT transaction_id FROM transaction WHERE user_id = :userId")
 				.param("userId", userId)

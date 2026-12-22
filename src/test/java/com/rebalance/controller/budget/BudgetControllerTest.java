@@ -275,7 +275,7 @@ class BudgetControllerTest {
 		jdbc.update("""
 				INSERT INTO transaction (user_id,budget_id,category_id,amount,transaction_type_id,
 					source_id,classification_method_id,transaction_date)
-				VALUES (?,?,?,?,?,1,1,'2026-12-01')
+				VALUES (?,?,?,?,?,2,2,'2026-12-01')
 				""", owner.getId(), id, category, amount, type);
 	}
 }

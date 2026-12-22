@@ -1,13 +1,15 @@
 package com.rebalance.repository.transaction;
 
+import com.rebalance.domain.transaction.TransactionDates;
 import com.rebalance.dto.request.transaction.TransactionFilter;
 import com.rebalance.dto.request.transaction.TransactionType;
 import com.rebalance.dto.response.transaction.TransactionResponse;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
 import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,19 +32,11 @@ public class TransactionRepository {
 
 	/** Возвращает ограниченную выборку операций владельца с учётом фильтров. */
 	public List<TransactionResponse> findTransactions(int userId, TransactionFilter filter, long offset, int limit) {
-		LocalDateTime fromUtc = filter.from() == null
-				? null
-				: filter.from()
-						.atStartOfDay(operationsZone)
-						.withZoneSameInstant(ZoneOffset.UTC)
-						.toLocalDateTime();
+		LocalDateTime fromUtc =
+				filter.from() == null ? null : TransactionDates.startOfDayUtc(filter.from(), operationsZone);
 		LocalDateTime toUtc = filter.to() == null
 				? null
-				: filter.to()
-						.plusDays(1)
-						.atStartOfDay(operationsZone)
-						.withZoneSameInstant(ZoneOffset.UTC)
-						.toLocalDateTime();
+				: TransactionDates.startOfDayUtc(filter.to().plusDays(1), operationsZone);
 		String sql = """
 				SELECT t.transaction_id, t.transaction_date, t.amount, tt.name AS type, t.category_id, t.description
 				FROM transaction t
@@ -68,12 +62,15 @@ public class TransactionRepository {
 				.list();
 	}
 
-	/** Назначает категорию из того же бюджета владельца и возвращает обновлённую операцию. */
+	/** Назначает категорию бюджета владельца за календарный месяц операции. */
 	@Transactional
 	public Optional<TransactionResponse> updateCategory(int userId, int transactionId, int categoryId) {
-		if (!lockCategoryBudget(userId, categoryId)) {
+		Optional<LocalDate> month = lockCategoryBudgetMonth(userId, categoryId);
+		if (month.isEmpty()) {
 			return Optional.empty();
 		}
+		YearMonth period = YearMonth.from(month.get());
+
 		return jdbcClient
 				.sql("""
 				UPDATE transaction t
@@ -85,9 +82,8 @@ public class TransactionRepository {
 				AND t.user_id = :userId
 				AND c.category_id = :categoryId
 				AND b.budget_id = c.budget_id
-				AND (t.budget_id = b.budget_id OR (t.budget_id IS NULL
-					AND b.month = date_trunc('month',
-						(t.transaction_date AT TIME ZONE 'UTC') AT TIME ZONE :operationsZone)::date))
+				AND t.transaction_date >= :fromUtc
+				AND t.transaction_date < :toUtc
 				AND b.user_id = t.user_id
 				AND tt.id = t.transaction_type_id
 				RETURNING t.transaction_id, t.transaction_date, t.amount, tt.name AS type, t.category_id, t.description
@@ -95,27 +91,28 @@ public class TransactionRepository {
 				.param("transactionId", transactionId)
 				.param("userId", userId)
 				.param("categoryId", categoryId)
-				.param("operationsZone", operationsZone.getId())
+				.param("fromUtc", TransactionDates.startOfDayUtc(period.atDay(1), operationsZone))
+				.param(
+						"toUtc",
+						TransactionDates.startOfDayUtc(period.plusMonths(1).atDay(1), operationsZone))
 				.query((row, rowNumber) -> mapTransaction(row))
 				.optional();
 	}
 
-	/** Синхронизирует назначение категории с ее изменением и удалением. */
-	private boolean lockCategoryBudget(int userId, int categoryId) {
+	/** Возвращает месяц бюджета и удерживает блокировку до завершения назначения категории. */
+	private Optional<LocalDate> lockCategoryBudgetMonth(int userId, int categoryId) {
 		return jdbcClient
 				.sql("""
-				SELECT b.budget_id
+				SELECT b.month
 				FROM budget b
 				JOIN category c ON c.budget_id = b.budget_id
-				WHERE b.user_id = :userId
-				AND c.category_id = :categoryId
+				WHERE b.user_id = :userId AND c.category_id = :categoryId
 				FOR SHARE OF b
 				""")
 				.param("userId", userId)
 				.param("categoryId", categoryId)
-				.query(Integer.class)
-				.optional()
-				.isPresent();
+				.query(LocalDate.class)
+				.optional();
 	}
 
 	/** Преобразует SQL-строку в представление банковской операции. */
