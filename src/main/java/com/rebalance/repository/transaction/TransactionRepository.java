@@ -13,6 +13,7 @@ import java.util.Optional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Читает и обновляет банковские операции с ограничением по владельцу. */
 @Repository
@@ -68,7 +69,11 @@ public class TransactionRepository {
 	}
 
 	/** Назначает категорию из того же бюджета владельца и возвращает обновлённую операцию. */
+	@Transactional
 	public Optional<TransactionResponse> updateCategory(int userId, int transactionId, int categoryId) {
+		if (!lockCategoryBudget(userId, categoryId)) {
+			return Optional.empty();
+		}
 		return jdbcClient
 				.sql("""
 				UPDATE transaction t
@@ -93,6 +98,24 @@ public class TransactionRepository {
 				.param("operationsZone", operationsZone.getId())
 				.query((row, rowNumber) -> mapTransaction(row))
 				.optional();
+	}
+
+	/** Синхронизирует назначение категории с ее изменением и удалением. */
+	private boolean lockCategoryBudget(int userId, int categoryId) {
+		return jdbcClient
+				.sql("""
+				SELECT b.budget_id
+				FROM budget b
+				JOIN category c ON c.budget_id = b.budget_id
+				WHERE b.user_id = :userId
+				AND c.category_id = :categoryId
+				FOR SHARE OF b
+				""")
+				.param("userId", userId)
+				.param("categoryId", categoryId)
+				.query(Integer.class)
+				.optional()
+				.isPresent();
 	}
 
 	/** Преобразует SQL-строку в представление банковской операции. */
