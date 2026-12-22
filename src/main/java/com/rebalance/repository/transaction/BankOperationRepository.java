@@ -3,6 +3,7 @@ package com.rebalance.repository.transaction;
 import com.rebalance.domain.transaction.BankOperation;
 import java.sql.Types;
 import java.time.YearMonth;
+import java.util.Optional;
 import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -31,32 +32,48 @@ public class BankOperationRepository {
 				.single();
 	}
 
-	/** Возвращает число добавленных строк. Повторный внешний ID даёт ноль. */
-	public int insertIfAbsent(int userId, BankOperation operation) {
-		return insertIfAbsent(userId, operation, null);
+	/** Находит и блокирует бюджет пользователя на календарный месяц операции. */
+	public Optional<Integer> findAndLockBudget(int userId, YearMonth month) {
+		return jdbcClient
+				.sql("""
+				SELECT budget_id
+				FROM budget
+				WHERE user_id = :userId AND month = :month
+				FOR UPDATE
+				""")
+				.param("userId", userId)
+				.param("month", month.atDay(1))
+				.query(Integer.class)
+				.optional();
 	}
 
-	/** Привязывает банковскую операцию к существующему бюджету выбранного месяца. */
-	public int insertIfAbsent(int userId, BankOperation operation, YearMonth month) {
+	/** Возвращает число добавленных строк. Повторный внешний ID даёт ноль. */
+	public int insertIfAbsent(int userId, BankOperation operation, Integer budgetId, Integer categoryId) {
+		String classificationMethod = categoryId == null ? "UNCLASSIFIED" : "AUTO";
 		return jdbcClient
 				.sql("""
 				INSERT INTO transaction (
-					user_id, budget_id, external_transaction_id, amount, transaction_type_id, transaction_date,
-					source_id, classification_method_id, source_account_id, destination_account_id,
-					merchant, mcc, description
+					user_id, budget_id, category_id, external_transaction_id,
+					amount, transaction_type_id, transaction_date,
+					source_id, classification_method_id, source_account_id,
+					destination_account_id, merchant, mcc, description
 				) VALUES (
-					:userId, (SELECT budget_id FROM budget WHERE user_id = :userId AND month = :budgetMonth),
-					:externalId, :amount, (SELECT id FROM transaction_type WHERE name = :type), :date,
+					:userId, :budgetId, :categoryId,
+					:externalId, :amount,
+					(SELECT id FROM transaction_type WHERE name = :type), :date,
 					(SELECT id FROM transaction_source WHERE name = 'BANK_IMPORT'),
-					(SELECT id FROM classification_method WHERE name = 'UNCLASSIFIED'),
-					:sourceAccountId, :destinationAccountId, :merchant, :mcc, :description
+					(SELECT id FROM classification_method WHERE name = :classificationMethod),
+					:sourceAccountId, :destinationAccountId,
+					:merchant, :mcc, :description
 				)
 				ON CONFLICT (user_id, source_id, external_transaction_id)
 					WHERE external_transaction_id IS NOT NULL
 				DO NOTHING
 				""")
 				.param("userId", userId)
-				.param("budgetMonth", month == null ? null : month.atDay(1), Types.DATE)
+				.param("budgetId", budgetId, Types.INTEGER)
+				.param("categoryId", categoryId, Types.INTEGER)
+				.param("classificationMethod", classificationMethod)
 				.param("externalId", operation.externalId())
 				.param("amount", operation.amount())
 				.param("type", operation.type().name())

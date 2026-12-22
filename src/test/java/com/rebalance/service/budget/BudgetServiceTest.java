@@ -323,6 +323,7 @@ class BudgetServiceTest {
 		assertEquals(MONTH, budget.getMonth());
 
 		verify(budgetRepository).saveAndFlush(budget);
+		verify(categoryService).notifyLimits(USER_ID, BUDGET_ID, List.of());
 	}
 
 	@Test

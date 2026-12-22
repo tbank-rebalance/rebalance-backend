@@ -24,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/notifications")
 @SecurityRequirement(name = "bearerAuth")
-@Tag(name = "Центр уведомлений")
+@Tag(name = "Уведомления", description = "Центр уведомлений")
 public class NotificationController {
 
 	private final NotificationService service;

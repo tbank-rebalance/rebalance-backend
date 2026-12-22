@@ -3,6 +3,7 @@ package com.rebalance.service.budget;
 import com.rebalance.common.exception.ConflictException;
 import com.rebalance.common.exception.ResourceNotFoundException;
 import com.rebalance.common.exception.UnauthorizedException;
+import com.rebalance.domain.transaction.TransactionDates;
 import com.rebalance.dto.request.budget.CreateCategoryRequest;
 import com.rebalance.dto.request.budget.UpdateCategoryLimitsRequest;
 import com.rebalance.dto.request.budget.UpdateCategoryRequest;
@@ -10,9 +11,13 @@ import com.rebalance.dto.response.budget.CategoryResponse;
 import com.rebalance.entity.category.Category;
 import com.rebalance.entity.category.LimitType;
 import com.rebalance.repository.category.CategoryRepository;
+import com.rebalance.service.notification.NotificationService;
 import jakarta.validation.Validator;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -20,6 +25,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -38,13 +44,22 @@ public class CategoryService {
 	private final CategoryRepository categoryRepository;
 	private final JdbcTemplate jdbcTemplate;
 	private final Validator validator;
+	private final ZoneId operationsZone;
+	private final NotificationService notificationService;
 
 	/** Создаёт сервис управления категориями. */
-	public CategoryService(CategoryRepository categoryRepository, JdbcTemplate jdbcTemplate, Validator validator) {
+	public CategoryService(
+			CategoryRepository categoryRepository,
+			JdbcTemplate jdbcTemplate,
+			Validator validator,
+			NotificationService notificationService,
+			@Value("${transactions.time-zone}") ZoneId operationsZone) {
 
 		this.categoryRepository = categoryRepository;
 		this.jdbcTemplate = jdbcTemplate;
 		this.validator = validator;
+		this.operationsZone = operationsZone;
+		this.notificationService = notificationService;
 	}
 
 	/** Создаёт категорию расходов. */
@@ -83,8 +98,24 @@ public class CategoryService {
 
 		categories.set(categories.size() - 1, saved);
 
-		return toResponse(
-				userId, saved, calculateAmounts(categories, budgetAmount).get(saved));
+		return responseAfterChange(userId, budgetId, categories, budgetAmount, saved);
+	}
+
+	/** Проверяет актуальные лимиты после записи операций, пока бюджет заблокирован. */
+	public void checkNotifications(Integer userId, Integer budgetId) {
+		BigDecimal budgetAmount = lockBudget(userId, budgetId);
+		List<Category> categories = categoryRepository.findAllByBudgetId(budgetId);
+		toResponsesAndNotify(userId, budgetId, categories, budgetAmount);
+	}
+
+	/** Передает уже рассчитанные суммы без округления процента использования. */
+	void notifyLimits(Integer userId, Integer budgetId, List<CategoryResponse> responses) {
+		for (CategoryResponse response : responses.stream()
+				.sorted(Comparator.comparing(CategoryResponse::categoryId))
+				.toList()) {
+			notificationService.checkCategoryLimit(
+					userId, budgetId, response.categoryId().intValue(), response.spentAmount(), response.limitAmount());
+		}
 	}
 
 	/** Возвращает все категории бюджета. */
@@ -141,8 +172,7 @@ public class CategoryService {
 
 		Category saved = categoryRepository.saveAndFlush(category);
 
-		return toResponse(
-				userId, saved, calculateAmounts(categories, budgetAmount).get(saved));
+		return responseAfterChange(userId, budgetId, categories, budgetAmount, saved);
 	}
 
 	/** Удаляет категорию. */
@@ -159,6 +189,8 @@ public class CategoryService {
 		validateLimits(categories, budgetAmount);
 
 		categoryRepository.delete(category);
+		categoryRepository.flush();
+		toResponsesAndNotify(userId, budgetId, categories, budgetAmount);
 	}
 
 	/** Перераспределяет лимиты всех категорий бюджета. */
@@ -178,7 +210,7 @@ public class CategoryService {
 
 		List<Category> savedCategories = categoryRepository.saveAllAndFlush(categories);
 
-		return toResponses(userId, savedCategories, budgetAmount);
+		return toResponsesAndNotify(userId, budgetId, savedCategories, budgetAmount);
 	}
 
 	/** Удаляет процентную категорию с перераспределением лимитов. */
@@ -209,7 +241,8 @@ public class CategoryService {
 
 		categoryRepository.delete(category);
 
-		categoryRepository.saveAllAndFlush(categories);
+		List<Category> savedCategories = categoryRepository.saveAllAndFlush(categories);
+		toResponsesAndNotify(userId, budgetId, savedCategories, budgetAmount);
 	}
 
 	/**
@@ -428,7 +461,11 @@ public class CategoryService {
 	/** Формирует ответ для одной категории с получением её расходов. */
 	private CategoryResponse toResponse(Integer userId, Category category, BigDecimal limitAmount) {
 
-		BigDecimal spentAmount = categoryRepository.sumSpent(userId, category.getBudgetId(), category.getId());
+		BigDecimal spentAmount = loadSpent(userId, category.getBudgetId()).stream()
+				.filter(row -> category.getId().equals(row.getCategoryId()))
+				.map(CategoryRepository.CategorySpent::getSpentAmount)
+				.findFirst()
+				.orElse(BigDecimal.ZERO);
 
 		return toResponse(category, limitAmount, spentAmount);
 	}
@@ -459,6 +496,23 @@ public class CategoryService {
 				.categories();
 	}
 
+	/** Использует тот же снимок для ответа на изменение и проверки порогов. */
+	private List<CategoryResponse> toResponsesAndNotify(
+			Integer userId, Integer budgetId, List<Category> categories, BigDecimal budgetAmount) {
+		List<CategoryResponse> responses = toResponses(userId, categories, budgetAmount);
+		notifyLimits(userId, budgetId, responses);
+		return responses;
+	}
+
+	/** Выбирает измененную категорию из общего снимка расходов. */
+	private CategoryResponse responseAfterChange(
+			Integer userId, Integer budgetId, List<Category> categories, BigDecimal budgetAmount, Category saved) {
+		return toResponsesAndNotify(userId, budgetId, categories, budgetAmount).stream()
+				.filter(response -> response.categoryId().equals(saved.getId().longValue()))
+				.findFirst()
+				.orElseThrow();
+	}
+
 	/** Вызывается внутри транзакции после проверки владельца и блокировки бюджета. */
 	BudgetSummary summarizeBudget(Integer userId, Integer budgetId, BigDecimal budgetAmount) {
 		return summarize(userId, budgetId, categoryRepository.findAllByBudgetId(budgetId), budgetAmount);
@@ -470,7 +524,7 @@ public class CategoryService {
 		Map<Category, BigDecimal> amounts = calculateAmounts(categories, budgetAmount);
 		Map<Integer, BigDecimal> spentByCategory = new HashMap<>();
 		BigDecimal total = BigDecimal.ZERO;
-		for (var row : categoryRepository.findSpentByBudget(userId, budgetId)) {
+		for (var row : loadSpent(userId, budgetId)) {
 			total = total.add(row.getSpentAmount());
 			if (row.getCategoryId() != null) {
 				spentByCategory.put(row.getCategoryId(), row.getSpentAmount());
@@ -484,6 +538,18 @@ public class CategoryService {
 						spentByCategory.getOrDefault(category.getId(), BigDecimal.ZERO)))
 				.toList();
 		return new BudgetSummary(total, responses);
+	}
+
+	/** Вычисляет UTC-границы календарного месяца в Java, а не в PostgreSQL. */
+	private List<CategoryRepository.CategorySpent> loadSpent(Integer userId, Integer budgetId) {
+		LocalDate month = jdbcTemplate.queryForObject(
+				"SELECT month FROM budget WHERE budget_id = ? AND user_id = ?", LocalDate.class, budgetId, userId);
+		YearMonth period = YearMonth.from(month);
+		return categoryRepository.findSpentByBudget(
+				userId,
+				budgetId,
+				TransactionDates.startOfDayUtc(period.atDay(1), operationsZone),
+				TransactionDates.startOfDayUtc(period.plusMonths(1).atDay(1), operationsZone));
 	}
 
 	record BudgetSummary(BigDecimal spentAmount, List<CategoryResponse> categories) {}

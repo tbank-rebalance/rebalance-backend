@@ -2,14 +2,17 @@ package com.rebalance.service.transaction;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import com.rebalance.TestcontainersConfiguration;
 import com.rebalance.domain.transaction.BankOperation;
 import com.rebalance.domain.transaction.BankOperation.Type;
+import com.rebalance.repository.transaction.TransactionRepository;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -21,6 +24,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Проверяет фактическую уникальность и откат операций на PostgreSQL. */
 @SpringBootTest
@@ -33,6 +38,12 @@ class BankImportServiceTests {
 
 	@Autowired
 	private JdbcClient jdbcClient;
+
+	@Autowired
+	private TransactionRepository transactionRepository;
+
+	@Autowired
+	private PlatformTransactionManager transactionManager;
 
 	private int userId;
 	private int accountId;
@@ -249,5 +260,263 @@ class BankImportServiceTests {
 				"Магазин",
 				"5411",
 				"Продукты");
+	}
+
+	/** Проверяет автоматическую классификацию и сохранение ручной категории. */
+	@Test
+	void classifiesOperationAndPreservesManualCategory() {
+		int budgetId = createBudget(userId);
+		int foodCategoryId = createCategory(budgetId, "Продукты");
+		int otherCategoryId = createCategory(budgetId, "Другое");
+
+		jdbcClient
+				.sql("""
+				INSERT INTO classification_rule (
+					budget_id, category_id, mcc, priority
+				)
+				VALUES (:budgetId, :categoryId, '5411', 10)
+				""")
+				.param("budgetId", budgetId)
+				.param("categoryId", foodCategoryId)
+				.update();
+
+		BankOperation operation = operationWithAccount(accountId);
+
+		assertThat(importService.importOperations(userId, List.of(operation)))
+				.isEqualTo(new BankImportService.Result(1, 0));
+
+		var saved = jdbcClient.sql("""
+				SELECT t.transaction_id,
+					t.budget_id,
+					t.category_id,
+					cm.name AS method
+				FROM transaction t
+				JOIN classification_method cm
+					ON cm.id = t.classification_method_id
+				WHERE t.user_id = :userId
+				""").param("userId", userId).query().singleRow();
+
+		assertThat(saved)
+				.containsEntry("budget_id", budgetId)
+				.containsEntry("category_id", foodCategoryId)
+				.containsEntry("method", "AUTO");
+
+		int transactionId = ((Number) saved.get("transaction_id")).intValue();
+
+		assertThat(transactionRepository.updateCategory(userId, transactionId, otherCategoryId))
+				.isPresent();
+
+		// Повторно импортируем ту же операцию
+		assertThat(importService.importOperations(userId, List.of(operation)))
+				.isEqualTo(new BankImportService.Result(0, 1));
+
+		var updated = jdbcClient
+				.sql("""
+				SELECT t.category_id, cm.name AS method
+				FROM transaction t
+				JOIN classification_method cm
+					ON cm.id = t.classification_method_id
+				WHERE t.transaction_id = :transactionId
+				""")
+				.param("transactionId", transactionId)
+				.query()
+				.singleRow();
+
+		assertThat(updated).containsEntry("category_id", otherCategoryId).containsEntry("method", "MANUAL");
+
+		assertThat(countOperations()).isEqualTo(1);
+	}
+
+	/** Проверяет сохранение операции при отсутствии подходящего правила. */
+	@Test
+	void importsOperationWithoutMatchingCategory() {
+		int budgetId = createBudget(userId);
+		int categoryId = createCategory(budgetId, "Транспорт");
+
+		jdbcClient
+				.sql("""
+				INSERT INTO classification_rule (
+					budget_id, category_id, mcc, priority
+				)
+				VALUES (:budgetId, :categoryId, '4121', 10)
+				""")
+				.param("budgetId", budgetId)
+				.param("categoryId", categoryId)
+				.update();
+
+		BankOperation operation = operationWithAccount(accountId);
+
+		assertThat(importService.importOperations(userId, List.of(operation)))
+				.isEqualTo(new BankImportService.Result(1, 0));
+
+		var saved = jdbcClient.sql("""
+				SELECT t.budget_id, t.category_id, cm.name AS method
+				FROM transaction t
+				JOIN classification_method cm
+					ON cm.id = t.classification_method_id
+				WHERE t.user_id = :userId
+				""").param("userId", userId).query().singleRow();
+
+		assertThat(saved)
+				.containsEntry("budget_id", budgetId)
+				.containsEntry("category_id", null)
+				.containsEntry("method", "UNCLASSIFIED");
+
+		assertThat(countOperations()).isEqualTo(1);
+	}
+
+	/** Проверяет, что правила чужого бюджета не применяются. */
+	@Test
+	void ignoresClassificationRulesOfAnotherUser() {
+		int ownBudgetId = createBudget(userId);
+
+		int foreignUserId = createUser();
+		int foreignBudgetId = createBudget(foreignUserId);
+
+		int foreignCategoryId = createCategory(foreignBudgetId, "Продукты");
+
+		jdbcClient
+				.sql("""
+				INSERT INTO classification_rule (
+					budget_id, category_id, mcc, priority
+				)
+				VALUES (:budgetId, :categoryId, '5411', 10)
+				""")
+				.param("budgetId", foreignBudgetId)
+				.param("categoryId", foreignCategoryId)
+				.update();
+
+		BankOperation operation = operationWithAccount(accountId);
+
+		assertThat(importService.importOperations(userId, List.of(operation)))
+				.isEqualTo(new BankImportService.Result(1, 0));
+
+		var saved = jdbcClient.sql("""
+				SELECT t.budget_id, t.category_id, cm.name AS method
+				FROM transaction t
+				JOIN classification_method cm
+					ON cm.id = t.classification_method_id
+				WHERE t.user_id = :userId
+				""").param("userId", userId).query().singleRow();
+
+		assertThat(saved)
+				.containsEntry("budget_id", ownBudgetId)
+				.containsEntry("category_id", null)
+				.containsEntry("method", "UNCLASSIFIED");
+
+		assertThat(countOperations()).isEqualTo(1);
+	}
+
+	/** Операция, импортированная до создания бюджета, может получить категорию позднее. */
+	@Test
+	void assignsCategoryAfterBudgetCreation() {
+		BankOperation operation = operationWithAccount(accountId);
+		assertThat(importService.importOperations(userId, List.of(operation)))
+				.isEqualTo(new BankImportService.Result(1, 0));
+
+		int transactionId = jdbcClient
+				.sql("SELECT transaction_id FROM transaction WHERE user_id = :userId")
+				.param("userId", userId)
+				.query(Integer.class)
+				.single();
+
+		int budgetId = createBudget(userId);
+		int categoryId = createCategory(budgetId, "Продукты");
+		assertThat(transactionRepository.updateCategory(userId, transactionId, categoryId))
+				.isPresent();
+
+		assertThat(importService.importOperations(userId, List.of(operation)))
+				.isEqualTo(new BankImportService.Result(0, 1));
+		assertThat(jdbcClient.sql("""
+				SELECT t.budget_id, t.category_id, cm.name AS method
+				FROM transaction t
+				JOIN classification_method cm ON cm.id = t.classification_method_id
+				WHERE t.transaction_id = :id
+				""").param("id", transactionId).query().singleRow())
+				.containsEntry("budget_id", budgetId)
+				.containsEntry("category_id", categoryId)
+				.containsEntry("method", "MANUAL");
+	}
+
+	/** Назначение категории должно дождаться удаления, защищенного блокировкой бюджета. */
+	@Test
+	void waitsForCategoryDeletionBeforeManualAssignment() throws Exception {
+		int budgetId = createBudget(userId);
+		int categoryId = createCategory(budgetId, "Продукты");
+		importService.importOperations(userId, List.of(operationWithAccount(accountId)));
+		int transactionId = jdbcClient
+				.sql("SELECT transaction_id FROM transaction WHERE user_id = :userId")
+				.param("userId", userId)
+				.query(Integer.class)
+				.single();
+
+		var tx = new TransactionTemplate(transactionManager);
+		var secondPid = new CompletableFuture<Integer>();
+
+		try (var executor = Executors.newSingleThreadExecutor()) {
+			var attempt = tx.execute(status -> {
+				// Та же блокировка, которую берет CategoryService из #14.
+				jdbcClient
+						.sql("SELECT budget_id FROM budget WHERE budget_id = :id FOR UPDATE")
+						.param("id", budgetId)
+						.query(Integer.class)
+						.single();
+				jdbcClient
+						.sql("DELETE FROM category WHERE category_id = :id")
+						.param("id", categoryId)
+						.update();
+
+				var future = executor.submit(() -> tx.execute(second -> {
+					jdbcClient.sql("SET LOCAL lock_timeout = '15s'").update();
+					secondPid.complete(jdbcClient
+							.sql("SELECT pg_backend_pid()")
+							.query(Integer.class)
+							.single());
+					return transactionRepository.updateCategory(userId, transactionId, categoryId);
+				}));
+				int pid = secondPid.orTimeout(5, TimeUnit.SECONDS).join();
+				await().atMost(8, TimeUnit.SECONDS)
+						.pollInSameThread()
+						.until(() -> jdbcClient
+								.sql("SELECT pg_backend_pid() = ANY(pg_blocking_pids(:pid))")
+								.param("pid", pid)
+								.query(Boolean.class)
+								.single());
+				return future;
+			});
+			assertThat(attempt.get(10, TimeUnit.SECONDS)).isEmpty();
+		}
+
+		assertThat(jdbcClient
+						.sql("SELECT category_id FROM transaction WHERE transaction_id = :id")
+						.param("id", transactionId)
+						.query()
+						.singleRow())
+				.containsEntry("category_id", null);
+	}
+
+	/** Создаёт бюджет пользователя на тестовый месяц. */
+	private int createBudget(int ownerId) {
+		return jdbcClient.sql("""
+				INSERT INTO budget (user_id, month, total_amount)
+				VALUES (:userId, DATE '2026-12-01', 1000.00)
+				RETURNING budget_id
+				""").param("userId", ownerId).query(Integer.class).single();
+	}
+
+	/** Создаёт категорию указанного бюджета. */
+	private int createCategory(int budgetId, String name) {
+		return jdbcClient
+				.sql("""
+				INSERT INTO category (
+					budget_id, name, limit_type_id, limit_value
+				)
+				VALUES (:budgetId, :name, 2, 100.00)
+				RETURNING category_id
+				""")
+				.param("budgetId", budgetId)
+				.param("name", name)
+				.query(Integer.class)
+				.single();
 	}
 }

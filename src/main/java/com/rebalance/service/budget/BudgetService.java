@@ -126,7 +126,9 @@ public class BudgetService {
 		} catch (OptimisticLockingFailureException ex) {
 			throw new ConflictException(BUDGET_VERSION_CONFLICT);
 		}
-		return toResponse(updatedBudget);
+		BudgetResponse response = toResponse(updatedBudget);
+		categoryService.notifyLimits(userId, budgetId, response.categories());
+		return response;
 	}
 
 	/** Считает расходы и остаток, пока бюджет защищен транзакцией. */

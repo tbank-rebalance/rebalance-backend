@@ -6,10 +6,12 @@ import com.rebalance.dto.response.transaction.TransactionImportResponse;
 import com.rebalance.dto.response.transaction.TransactionPageResponse;
 import com.rebalance.dto.response.transaction.TransactionResponse;
 import com.rebalance.repository.transaction.TransactionRepository;
+import com.rebalance.service.budget.CategoryService;
 import java.time.YearMonth;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Операции с транзакциями текущего пользователя. */
@@ -18,12 +20,16 @@ public class TransactionService {
 
 	private final TransactionRepository transactionRepository;
 	private final PseudobankImportService pseudobankImportService;
+	private final CategoryService categoryService;
 
 	/** Создаёт сервис транзакций. */
 	public TransactionService(
-			TransactionRepository transactionRepository, PseudobankImportService pseudobankImportService) {
+			TransactionRepository transactionRepository,
+			PseudobankImportService pseudobankImportService,
+			CategoryService categoryService) {
 		this.transactionRepository = transactionRepository;
 		this.pseudobankImportService = pseudobankImportService;
+		this.categoryService = categoryService;
 	}
 
 	/** Возвращает страницу операций пользователя с учётом фильтров. */
@@ -36,11 +42,16 @@ public class TransactionService {
 	}
 
 	/** Меняет категорию доступной пользователю операции. */
+	@Transactional
 	public TransactionResponse updateCategory(int userId, int transactionId, UpdateTransactionCategoryRequest request) {
-		return transactionRepository
+		TransactionResponse updated = transactionRepository
 				.updateCategory(userId, transactionId, request.categoryId())
 				.orElseThrow(
 						() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Операция или категория не найдена"));
+		// Перенос возврата может увеличить расход прежней категории, поэтому проверяем весь бюджет.
+		int budgetId = transactionRepository.findAssignedBudgetId(userId, transactionId);
+		categoryService.checkNotifications(userId, budgetId);
+		return updated;
 	}
 
 	/** Запускает импорт банковских операций пользователя за выбранный месяц. */

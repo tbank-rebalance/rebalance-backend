@@ -460,4 +460,79 @@ class PseudobankImportTests {
 			return new Reply(200, null, body);
 		}
 	}
+
+	/** Проверяет применение созданного через API правила при импорте. */
+	@Test
+	void automaticallyClassifiesImportedOperation() throws Exception {
+		jdbcClient.sql("""
+				INSERT INTO budget (
+					budget_id, user_id, month, total_amount
+				)
+				VALUES (301, 201, '2026-11-01', 10000)
+				""").update();
+
+		jdbcClient.sql("""
+				INSERT INTO category (
+					category_id, budget_id, name, limit_type_id, limit_value
+				)
+				VALUES (301, 301, 'Продукты', 2, 1000)
+				""").update();
+
+		// Создаём правило классификации через новый HTTP API
+		mvc.perform(post("/api/budgets/301/classification-rules")
+						.principal(() -> "201")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{
+									"categoryId": 301,
+									"mcc": "5411",
+									"priority": 10,
+									"active": true
+								}
+								"""))
+				.andExpect(status().isCreated());
+
+		// Псевдобанк возвращает банковскую операцию
+		String purchase = """
+				{
+					"id": "tx-food",
+					"accountId": "acc-001",
+					"amount": "500.00",
+					"currency": "RUB",
+					"occurredAt": "2026-11-15T12:00:00+04:00",
+					"type": "PURCHASE",
+					"merchant": "Магнит",
+					"mcc": "5411",
+					"description": "Покупка продуктов"
+				}
+				""";
+
+		replies = Map.of(
+				"/accounts", Reply.ok(ACCOUNTS),
+				"/accounts/acc-001/transactions?month=2026-11", Reply.ok("[" + purchase + "]"),
+				"/accounts/acc-002/transactions?month=2026-11", Reply.ok("[]"));
+
+		// Выполняем импорт
+		mvc.perform(importRequest())
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.importedCount").value(1))
+				.andExpect(jsonPath("$.rejectedCount").value(0));
+
+		// Проверяем результат классификации в базе данных
+		var transaction = jdbcClient.sql("""
+				SELECT t.budget_id,
+					t.category_id,
+					cm.name AS method
+				FROM transaction t
+				JOIN classification_method cm
+					ON cm.id = t.classification_method_id
+				WHERE t.user_id = 201
+				AND t.external_transaction_id = 'tx-food'
+				""").query().singleRow();
+
+		assertThat(transaction)
+				.containsEntry("budget_id", 301)
+				.containsEntry("category_id", 301)
+				.containsEntry("method", "AUTO");
+	}
 }

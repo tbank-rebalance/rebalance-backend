@@ -13,6 +13,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -546,69 +547,57 @@ class CategoryControllerTest {
 		assertCategoryExpenses(categories, entertainmentId, "0.00", "300.00");
 	}
 
-	/** Проверяет согласованность расходов при конкурентном переназначении. */
+	/** Проверяет, что чтение дождется фиксации изменения расходов и увидит целостный снимок. */
 	@Test
 	void returnsConsistentExpensesDuringCategoryChange() throws Exception {
 		int firstCategoryId = createCategory("Продукты", 2, "500.00");
 		int secondCategoryId = createCategory("Транспорт", 2, "500.00");
-
 		int transactionId = insertTransaction(firstCategoryId, "200.00", 1);
+
+		List<CategoryResponse> beforeCommit = categoryService.getCategories(userId, budgetId);
+		assertCategoryExpenses(beforeCommit, firstCategoryId, "200.00", "300.00");
+		assertCategoryExpenses(beforeCommit, secondCategoryId, "0.00", "500.00");
+		assertThat(totalSpent(beforeCommit)).isEqualByComparingTo("200.00");
 
 		CountDownLatch categoryChanged = new CountDownLatch(1);
 		CountDownLatch allowCommit = new CountDownLatch(1);
-
+		var writerPid = new CompletableFuture<Integer>();
+		var readerPid = new CompletableFuture<Integer>();
 		TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
 
 		try (var executor = Executors.newFixedThreadPool(2)) {
-
 			var writer = executor.submit(() -> transactionTemplate.executeWithoutResult(status -> {
-
-				// Проверяем совместимость с разделяемой блокировкой,
-				// используемой при импорте и чтении бюджета.
-				jdbcTemplate.queryForObject("""
-								SELECT budget_id
-								FROM budget
-								WHERE budget_id = ?
-								FOR SHARE
-								""", Integer.class, budgetId);
-
+				writerPid.complete(jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
 				assertThat(transactionRepository.updateCategory(userId, transactionId, secondCategoryId))
 						.isPresent();
-
 				categoryChanged.countDown();
-
 				await(allowCommit);
 			}));
 
 			try {
 				assertThat(categoryChanged.await(10, TimeUnit.SECONDS)).isTrue();
-
-				// Изменение выполнено, но ещё не зафиксировано.
-				var reader = executor.submit(() -> categoryService.getCategories(userId, budgetId));
-
-				List<CategoryResponse> beforeCommit = reader.get(10, TimeUnit.SECONDS);
-
-				assertCategoryExpenses(beforeCommit, firstCategoryId, "200.00", "300.00");
-
-				assertCategoryExpenses(beforeCommit, secondCategoryId, "0.00", "500.00");
-
-				assertThat(totalSpent(beforeCommit)).isEqualByComparingTo("200.00");
-
+				var reader = executor.submit(() -> transactionTemplate.execute(status -> {
+					jdbcTemplate.execute("SET LOCAL lock_timeout = '15s'");
+					readerPid.complete(jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
+					return categoryService.getCategories(userId, budgetId);
+				}));
+				int reading = readerPid.get(5, TimeUnit.SECONDS);
+				int writing = writerPid.get(5, TimeUnit.SECONDS);
+				// Порог и расходы защищены FOR UPDATE; чтение с FOR SHARE ждет COMMIT.
+				org.awaitility.Awaitility.await()
+						.atMost(8, TimeUnit.SECONDS)
+						.until(() -> jdbcTemplate.queryForObject(
+								"SELECT ? = ANY(pg_blocking_pids(?))", Boolean.class, writing, reading));
+				assertThat(reader.isDone()).isFalse();
+				allowCommit.countDown();
+				writer.get(10, TimeUnit.SECONDS);
+				List<CategoryResponse> afterCommit = reader.get(10, TimeUnit.SECONDS);
+				assertCategoryExpenses(afterCommit, firstCategoryId, "0.00", "500.00");
+				assertCategoryExpenses(afterCommit, secondCategoryId, "200.00", "300.00");
+				assertThat(totalSpent(afterCommit)).isEqualByComparingTo("200.00");
 			} finally {
-				// Разрешаем завершить транзакцию даже при падении проверки.
 				allowCommit.countDown();
 			}
-
-			writer.get(10, TimeUnit.SECONDS);
-
-			// После фиксации расход относится ко второй категории.
-			List<CategoryResponse> afterCommit = categoryService.getCategories(userId, budgetId);
-
-			assertCategoryExpenses(afterCommit, firstCategoryId, "0.00", "500.00");
-
-			assertCategoryExpenses(afterCommit, secondCategoryId, "200.00", "300.00");
-
-			assertThat(totalSpent(afterCommit)).isEqualByComparingTo("200.00");
 		}
 	}
 
