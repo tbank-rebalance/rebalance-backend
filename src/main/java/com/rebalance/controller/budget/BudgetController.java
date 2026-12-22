@@ -35,7 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/budgets")
 @SecurityRequirement(name = "bearerAuth")
-@Tag(name = "Budgets", description = "Управление бюджетами")
+@Tag(name = "Бюджеты", description = "Управление бюджетами")
 public class BudgetController {
 	private final BudgetService budgetService;
 

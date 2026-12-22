@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import com.rebalance.common.exception.ConflictException;
 import com.rebalance.common.exception.ResourceNotFoundException;
 import com.rebalance.common.exception.UnauthorizedException;
+import com.rebalance.domain.budget.BudgetContext;
 import com.rebalance.dto.request.budget.CreateBudgetRequest;
 import com.rebalance.dto.request.budget.UpdateBudgetRequest;
 import com.rebalance.dto.response.budget.BudgetResponse;
@@ -61,7 +62,10 @@ class BudgetServiceTest {
 	private UserRepository userRepository;
 
 	@Mock
-	private CategoryService categoryService;
+	private BudgetExpenseService expenses;
+
+	@Mock
+	private BudgetChangeService changes;
 
 	private BudgetService budgetService;
 
@@ -78,15 +82,15 @@ class BudgetServiceTest {
 	@BeforeEach
 	void setUp() {
 		budgetService =
-				new BudgetService(budgetRepository, validatorFactory.getValidator(), userRepository, categoryService);
+				new BudgetService(budgetRepository, validatorFactory.getValidator(), userRepository, expenses, changes);
 	}
 
 	// Создание бюджета
 
 	@Test
 	void shouldCreateBudget() {
-		when(categoryService.summarizeBudget(USER_ID, BUDGET_ID, INITIAL_AMOUNT))
-				.thenReturn(new CategoryService.BudgetSummary(BigDecimal.ZERO, List.of()));
+		when(expenses.summarize(new BudgetContext(USER_ID, BUDGET_ID, MONTH, INITIAL_AMOUNT)))
+				.thenReturn(new BudgetExpenseService.BudgetSummary(BigDecimal.ZERO, List.of()));
 		mockExistingUser(USER_ID);
 
 		when(budgetRepository.existsByUserIdAndMonth(USER_ID, MONTH.atDay(1))).thenReturn(false);
@@ -114,6 +118,7 @@ class BudgetServiceTest {
 		assertEquals(USER_ID, savedBudget.getUserId());
 		assertEquals(MONTH, savedBudget.getMonth());
 		assertEquals(INITIAL_AMOUNT, savedBudget.getTotalAmount());
+		verifyNoInteractions(changes);
 	}
 
 	@Test
@@ -239,8 +244,8 @@ class BudgetServiceTest {
 
 	@Test
 	void shouldGetOwnBudgetById() {
-		when(categoryService.summarizeBudget(USER_ID, BUDGET_ID, INITIAL_AMOUNT))
-				.thenReturn(new CategoryService.BudgetSummary(BigDecimal.ZERO, List.of()));
+		when(expenses.summarize(new BudgetContext(USER_ID, BUDGET_ID, MONTH, INITIAL_AMOUNT)))
+				.thenReturn(new BudgetExpenseService.BudgetSummary(BigDecimal.ZERO, List.of()));
 		mockExistingUser(USER_ID);
 
 		Budget budget = createTestBudget();
@@ -256,8 +261,8 @@ class BudgetServiceTest {
 
 	@Test
 	void shouldGetOwnBudgetByMonth() {
-		when(categoryService.summarizeBudget(USER_ID, BUDGET_ID, INITIAL_AMOUNT))
-				.thenReturn(new CategoryService.BudgetSummary(BigDecimal.ZERO, List.of()));
+		when(expenses.summarize(new BudgetContext(USER_ID, BUDGET_ID, MONTH, INITIAL_AMOUNT)))
+				.thenReturn(new BudgetExpenseService.BudgetSummary(BigDecimal.ZERO, List.of()));
 		mockExistingUser(USER_ID);
 
 		when(budgetRepository.findByUserIdAndMonth(USER_ID, MONTH.atDay(1)))
@@ -303,8 +308,8 @@ class BudgetServiceTest {
 
 	@Test
 	void shouldUpdateBudgetAmount() {
-		when(categoryService.summarizeBudget(USER_ID, BUDGET_ID, UPDATED_AMOUNT))
-				.thenReturn(new CategoryService.BudgetSummary(BigDecimal.ZERO, List.of()));
+		when(changes.afterChange(new BudgetContext(USER_ID, BUDGET_ID, MONTH, UPDATED_AMOUNT)))
+				.thenReturn(new BudgetExpenseService.BudgetSummary(BigDecimal.ZERO, List.of()));
 		mockExistingUser(USER_ID);
 
 		Budget budget = createTestBudget();
@@ -323,12 +328,14 @@ class BudgetServiceTest {
 		assertEquals(MONTH, budget.getMonth());
 
 		verify(budgetRepository).saveAndFlush(budget);
+		verify(expenses).validateBudgetAmount(BUDGET_ID, UPDATED_AMOUNT);
+		verify(changes).afterChange(new BudgetContext(USER_ID, BUDGET_ID, MONTH, UPDATED_AMOUNT));
 	}
 
 	@Test
 	void shouldNotSaveBudgetWhenAmountHasNotChanged() {
-		when(categoryService.summarizeBudget(USER_ID, BUDGET_ID, INITIAL_AMOUNT))
-				.thenReturn(new CategoryService.BudgetSummary(BigDecimal.ZERO, List.of()));
+		when(expenses.summarize(new BudgetContext(USER_ID, BUDGET_ID, MONTH, INITIAL_AMOUNT)))
+				.thenReturn(new BudgetExpenseService.BudgetSummary(BigDecimal.ZERO, List.of()));
 		mockExistingUser(USER_ID);
 
 		Budget budget = createTestBudget();
@@ -341,6 +348,7 @@ class BudgetServiceTest {
 
 		assertEquals(INITIAL_AMOUNT, response.totalAmount());
 		assertEquals(budget.getVersion(), response.version());
+		verifyNoInteractions(changes);
 
 		verify(budgetRepository, never()).saveAndFlush(any(Budget.class));
 	}

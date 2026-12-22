@@ -1,10 +1,12 @@
 package com.rebalance.service.transaction;
 
+import com.rebalance.domain.budget.BudgetContext;
 import com.rebalance.domain.transaction.BankOperation;
 import com.rebalance.domain.transaction.ClassificationRule;
 import com.rebalance.domain.transaction.TransactionDates;
 import com.rebalance.repository.transaction.BankOperationRepository;
 import com.rebalance.repository.transaction.ClassificationRuleRepository;
+import com.rebalance.service.budget.BudgetChangeService;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.Comparator;
@@ -13,6 +15,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,17 +28,20 @@ public class BankImportService {
 	private final ClassificationRuleRepository ruleRepository;
 	private final TransactionClassificationService classificationService;
 	private final ZoneId operationsZone;
+	private final BudgetChangeService changes;
 
 	/** Создаёт сервис сохранения банковских операций. */
 	public BankImportService(
 			BankOperationRepository operationRepository,
 			ClassificationRuleRepository ruleRepository,
 			TransactionClassificationService classificationService,
+			BudgetChangeService changes,
 			@Value("${transactions.time-zone}") ZoneId operationsZone) {
 		this.operationRepository = operationRepository;
 		this.ruleRepository = ruleRepository;
 		this.classificationService = classificationService;
 		this.operationsZone = operationsZone;
+		this.changes = changes;
 	}
 
 	/**
@@ -76,27 +82,39 @@ public class BankImportService {
 		// Все существующие бюджеты блокируются в одинаковом порядке до классификации и записи.
 		Map<YearMonth, BudgetClassification> byMonth = new HashMap<>();
 		for (YearMonth month : months) {
-			Integer budgetId =
+			BudgetContext budget =
 					operationRepository.findAndLockBudget(userId, month).orElse(null);
 			List<ClassificationRule> rules =
-					budgetId == null ? List.of() : ruleRepository.findActiveRules(userId, budgetId);
-			byMonth.put(month, new BudgetClassification(budgetId, rules));
+					budget == null ? List.of() : ruleRepository.findActiveRules(userId, budget.budgetId());
+			byMonth.put(month, new BudgetClassification(budget, rules));
 		}
 
 		int imported = 0;
+		Map<Integer, BudgetContext> affectedBudgets = new TreeMap<>();
 		for (BankOperation operation : ordered) {
 			YearMonth month = TransactionDates.monthOf(operation.date(), operationsZone);
 			BudgetClassification budget = byMonth.get(month);
 			Integer categoryId =
 					classificationService.classify(operation, budget.rules()).orElse(null);
-			imported += operationRepository.insertIfAbsent(userId, operation, budget.budgetId(), categoryId);
+			BudgetContext context = budget.context();
+			Integer budgetId = context == null ? null : context.budgetId();
+			int inserted = operationRepository.insertIfAbsent(userId, operation, budgetId, categoryId);
+			imported += inserted;
+			if (inserted > 0 && categoryId != null && context != null) {
+				affectedBudgets.put(context.budgetId(), context);
+			}
+		}
+
+		// Порог проверяется по итоговым расходам пакета, включая возвраты.
+		for (BudgetContext budget : affectedBudgets.values()) {
+			changes.afterChange(budget);
 		}
 
 		return new Result(imported, ordered.size() - imported);
 	}
 
 	/** Бюджет календарного месяца и его правила, прочитанные под блокировкой. */
-	private record BudgetClassification(Integer budgetId, List<ClassificationRule> rules) {}
+	private record BudgetClassification(BudgetContext context, List<ClassificationRule> rules) {}
 
 	/** Число сохранённых операций и пропущенных повторов. */
 	public record Result(int importedCount, int skippedCount) {}

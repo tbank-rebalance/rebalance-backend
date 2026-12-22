@@ -3,6 +3,7 @@ package com.rebalance.service.budget;
 import com.rebalance.common.exception.ConflictException;
 import com.rebalance.common.exception.ResourceNotFoundException;
 import com.rebalance.common.exception.UnauthorizedException;
+import com.rebalance.domain.budget.BudgetContext;
 import com.rebalance.dto.request.budget.CreateBudgetRequest;
 import com.rebalance.dto.request.budget.UpdateBudgetRequest;
 import com.rebalance.dto.response.budget.BudgetResponse;
@@ -37,18 +38,21 @@ public class BudgetService {
 	private final BudgetRepository budgetRepository;
 	private final Validator validator;
 	private final UserRepository userRepository;
-	private final CategoryService categoryService;
+	private final BudgetExpenseService expenses;
+	private final BudgetChangeService changes;
 
 	/** Создает сервис управления бюджетами. */
 	public BudgetService(
 			BudgetRepository budgetRepository,
 			Validator validator,
 			UserRepository userRepository,
-			CategoryService categoryService) {
+			BudgetExpenseService expenses,
+			BudgetChangeService changes) {
 		this.budgetRepository = budgetRepository;
 		this.validator = validator;
 		this.userRepository = userRepository;
-		this.categoryService = categoryService;
+		this.expenses = expenses;
+		this.changes = changes;
 	}
 
 	/** Создает месячный бюджет пользователя. */
@@ -114,7 +118,7 @@ public class BudgetService {
 			throw new ConflictException(BUDGET_VERSION_CONFLICT);
 		}
 
-		categoryService.validateBudgetAmount(budgetId, request.totalAmount());
+		expenses.validateBudgetAmount(budgetId, request.totalAmount());
 		if (budget.getTotalAmount().compareTo(request.totalAmount()) == 0) {
 			return toResponse(budget);
 		}
@@ -126,13 +130,18 @@ public class BudgetService {
 		} catch (OptimisticLockingFailureException ex) {
 			throw new ConflictException(BUDGET_VERSION_CONFLICT);
 		}
-		return toResponse(updatedBudget);
+		var summary = changes.afterChange(context(updatedBudget));
+		return BudgetResponse.from(updatedBudget, summary.spentAmount(), summary.categories());
 	}
 
 	/** Считает расходы и остаток, пока бюджет защищен транзакцией. */
 	private BudgetResponse toResponse(Budget budget) {
-		var summary = categoryService.summarizeBudget(budget.getUserId(), budget.getId(), budget.getTotalAmount());
+		var summary = expenses.summarize(context(budget));
 		return BudgetResponse.from(budget, summary.spentAmount(), summary.categories());
+	}
+
+	private static BudgetContext context(Budget budget) {
+		return new BudgetContext(budget.getUserId(), budget.getId(), budget.getMonth(), budget.getTotalAmount());
 	}
 
 	/** Находит бюджет с учетом его принадлежности пользователю. */

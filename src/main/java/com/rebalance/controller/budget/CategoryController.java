@@ -29,7 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/budgets/{budgetId}/categories")
 @SecurityRequirement(name = "bearerAuth")
-@Tag(name = "Categories", description = "Управление категориями расходов")
+@Tag(name = "Категории", description = "Управление категориями расходов")
 public class CategoryController {
 
 	private final CategoryService categoryService;

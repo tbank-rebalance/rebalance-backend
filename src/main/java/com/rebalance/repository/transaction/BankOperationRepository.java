@@ -1,5 +1,6 @@
 package com.rebalance.repository.transaction;
 
+import com.rebalance.domain.budget.BudgetContext;
 import com.rebalance.domain.transaction.BankOperation;
 import java.sql.Types;
 import java.time.YearMonth;
@@ -33,17 +34,18 @@ public class BankOperationRepository {
 	}
 
 	/** Находит и блокирует бюджет пользователя на календарный месяц операции. */
-	public Optional<Integer> findAndLockBudget(int userId, YearMonth month) {
+	public Optional<BudgetContext> findAndLockBudget(int userId, YearMonth month) {
 		return jdbcClient
 				.sql("""
-				SELECT budget_id
+				SELECT budget_id, total_amount
 				FROM budget
 				WHERE user_id = :userId AND month = :month
-				FOR SHARE
+				FOR UPDATE
 				""")
 				.param("userId", userId)
 				.param("month", month.atDay(1))
-				.query(Integer.class)
+				.query((row, rowNumber) ->
+						new BudgetContext(userId, row.getInt("budget_id"), month, row.getBigDecimal("total_amount")))
 				.optional();
 	}
 

@@ -42,3 +42,9 @@ transactions:
 pseudobank:
   base-url: ${PSEUDOBANK_BASE_URL:http://localhost:8081}
   time-zone: ${PSEUDOBANK_TIME_ZONE:Europe/Saratov}
+
+notifications:
+  push:
+    enabled: ${NOTIFICATIONS_PUSH_ENABLED:false}
+    url: ${NOTIFICATIONS_PUSH_URL:}
+    token: ${NOTIFICATIONS_PUSH_TOKEN:}
