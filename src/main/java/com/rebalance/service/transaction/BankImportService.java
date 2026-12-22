@@ -1,12 +1,14 @@
 package com.rebalance.service.transaction;
 
 import com.rebalance.domain.transaction.BankOperation;
+import com.rebalance.domain.transaction.TransactionDates;
 import com.rebalance.repository.transaction.BankOperationRepository;
-import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,10 +17,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class BankImportService {
 
 	private final BankOperationRepository operationRepository;
+	private final ZoneId operationsZone;
 
 	/** Создаёт сервис сохранения банковских операций. */
-	public BankImportService(BankOperationRepository operationRepository) {
+	public BankImportService(
+			BankOperationRepository operationRepository, @Value("${transactions.time-zone}") ZoneId operationsZone) {
 		this.operationRepository = operationRepository;
+		this.operationsZone = operationsZone;
 	}
 
 	/**
@@ -27,12 +32,6 @@ public class BankImportService {
 	 */
 	@Transactional
 	public Result importOperations(int userId, List<BankOperation> operations) {
-		return importOperations(userId, operations, null);
-	}
-
-	/** Сохраняет операции с привязкой к бюджету периода, если он существует. */
-	@Transactional
-	public Result importOperations(int userId, List<BankOperation> operations, YearMonth month) {
 		List<BankOperation> ordered = operations.stream()
 				.sorted(Comparator.comparing(BankOperation::externalId))
 				.toList();
@@ -51,7 +50,8 @@ public class BankImportService {
 
 		int imported = 0;
 		for (BankOperation operation : ordered) {
-			imported += operationRepository.insertIfAbsent(userId, operation, month);
+			imported += operationRepository.insertIfAbsent(
+					userId, operation, TransactionDates.monthOf(operation.date(), operationsZone));
 		}
 		return new Result(imported, ordered.size() - imported);
 	}

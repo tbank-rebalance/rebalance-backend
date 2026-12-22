@@ -3,6 +3,7 @@ package com.rebalance.service.budget;
 import com.rebalance.common.exception.ConflictException;
 import com.rebalance.common.exception.ResourceNotFoundException;
 import com.rebalance.common.exception.UnauthorizedException;
+import com.rebalance.domain.transaction.TransactionDates;
 import com.rebalance.dto.request.budget.CreateCategoryRequest;
 import com.rebalance.dto.request.budget.UpdateCategoryLimitsRequest;
 import com.rebalance.dto.request.budget.UpdateCategoryRequest;
@@ -13,6 +14,8 @@ import com.rebalance.repository.category.CategoryRepository;
 import jakarta.validation.Validator;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -436,7 +439,11 @@ public class CategoryService {
 	/** Формирует ответ для одной категории с получением её расходов. */
 	private CategoryResponse toResponse(Integer userId, Category category, BigDecimal limitAmount) {
 
-		BigDecimal spentAmount = categoryRepository.sumSpent(userId, category.getBudgetId(), category.getId());
+		BigDecimal spentAmount = loadSpent(userId, category.getBudgetId()).stream()
+				.filter(row -> category.getId().equals(row.getCategoryId()))
+				.map(CategoryRepository.CategorySpent::getSpentAmount)
+				.findFirst()
+				.orElse(BigDecimal.ZERO);
 
 		return toResponse(category, limitAmount, spentAmount);
 	}
@@ -478,7 +485,7 @@ public class CategoryService {
 		Map<Category, BigDecimal> amounts = calculateAmounts(categories, budgetAmount);
 		Map<Integer, BigDecimal> spentByCategory = new HashMap<>();
 		BigDecimal total = BigDecimal.ZERO;
-		for (var row : categoryRepository.findSpentByBudget(userId, budgetId, operationsZone.getId())) {
+		for (var row : loadSpent(userId, budgetId)) {
 			total = total.add(row.getSpentAmount());
 			if (row.getCategoryId() != null) {
 				spentByCategory.put(row.getCategoryId(), row.getSpentAmount());
@@ -492,6 +499,18 @@ public class CategoryService {
 						spentByCategory.getOrDefault(category.getId(), BigDecimal.ZERO)))
 				.toList();
 		return new BudgetSummary(total, responses);
+	}
+
+	/** Вычисляет UTC-границы календарного месяца в Java, а не в PostgreSQL. */
+	private List<CategoryRepository.CategorySpent> loadSpent(Integer userId, Integer budgetId) {
+		LocalDate month = jdbcTemplate.queryForObject(
+				"SELECT month FROM budget WHERE budget_id = ? AND user_id = ?", LocalDate.class, budgetId, userId);
+		YearMonth period = YearMonth.from(month);
+		return categoryRepository.findSpentByBudget(
+				userId,
+				budgetId,
+				TransactionDates.startOfDayUtc(period.atDay(1), operationsZone),
+				TransactionDates.startOfDayUtc(period.plusMonths(1).atDay(1), operationsZone));
 	}
 
 	record BudgetSummary(BigDecimal spentAmount, List<CategoryResponse> categories) {}

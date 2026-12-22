@@ -31,12 +31,7 @@ public class BankOperationRepository {
 				.single();
 	}
 
-	/** Возвращает число добавленных строк. Повторный внешний ID даёт ноль. */
-	public int insertIfAbsent(int userId, BankOperation operation) {
-		return insertIfAbsent(userId, operation, null);
-	}
-
-	/** Привязывает банковскую операцию к существующему бюджету выбранного месяца. */
+	/** Добавляет операцию с привязкой к бюджету месяца операции. Повторный ID даёт ноль. */
 	public int insertIfAbsent(int userId, BankOperation operation, YearMonth month) {
 		return jdbcClient
 				.sql("""
@@ -56,7 +51,7 @@ public class BankOperationRepository {
 				DO NOTHING
 				""")
 				.param("userId", userId)
-				.param("budgetMonth", month == null ? null : month.atDay(1), Types.DATE)
+				.param("budgetMonth", month.atDay(1), Types.DATE)
 				.param("externalId", operation.externalId())
 				.param("amount", operation.amount())
 				.param("type", operation.type().name())

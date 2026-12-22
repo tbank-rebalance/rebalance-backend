@@ -83,7 +83,7 @@ public class PseudobankImportService {
 		if (statements.isEmpty() && rejected != 0) {
 			throw PseudobankClient.unreadableResponse();
 		}
-		return writer.save(userId, ownerId, currencies, statements, rejected, month);
+		return writer.save(userId, ownerId, currencies, statements, rejected);
 	}
 
 	/** Отбирает счета привязанного владельца по каталогу псевдобанка. */

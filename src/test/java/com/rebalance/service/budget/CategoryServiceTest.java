@@ -1,14 +1,20 @@
 package com.rebalance.service.budget;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.*;
-import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.rebalance.entity.category.Category;
 import com.rebalance.entity.category.LimitType;
 import com.rebalance.repository.category.CategoryRepository;
 import jakarta.validation.Validator;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -25,7 +31,7 @@ class CategoryServiceTest {
 	private final Validator validator = mock(Validator.class);
 
 	private final CategoryService categoryService =
-			new CategoryService(categoryRepository, jdbcTemplate, validator, ZoneId.of("Europe/Saratov"));
+			new CategoryService(categoryRepository, jdbcTemplate, validator, ZoneId.of("+04:00"));
 
 	/** Проверяет получение расходов всех категорий одним запросом. */
 	@Test
@@ -51,7 +57,12 @@ class CategoryServiceTest {
 
 		when(spent.getSpentAmount()).thenReturn(new BigDecimal("50.00"));
 
-		when(categoryRepository.findSpentByBudget(userId, budgetId, "Europe/Saratov"))
+		when(jdbcTemplate.queryForObject(
+						contains("SELECT month FROM budget"), eq(LocalDate.class), eq(budgetId), eq(userId)))
+				.thenReturn(LocalDate.of(2026, 12, 1));
+		LocalDateTime fromUtc = LocalDateTime.parse("2026-11-30T20:00:00");
+		LocalDateTime toUtc = LocalDateTime.parse("2026-12-31T20:00:00");
+		when(categoryRepository.findSpentByBudget(userId, budgetId, fromUtc, toUtc))
 				.thenReturn(List.of(spent));
 
 		var result = categoryService.getCategories(userId, budgetId);
@@ -62,9 +73,7 @@ class CategoryServiceTest {
 
 		assertThat(result.get(1).spentAmount()).isEqualByComparingTo("0.00");
 
-		verify(categoryRepository, times(1)).findSpentByBudget(userId, budgetId, "Europe/Saratov");
-
-		verify(categoryRepository, never()).sumSpent(anyInt(), anyInt(), anyInt());
+		verify(categoryRepository, times(1)).findSpentByBudget(userId, budgetId, fromUtc, toUtc);
 	}
 
 	/** Создаёт категорию для модульного теста. */
